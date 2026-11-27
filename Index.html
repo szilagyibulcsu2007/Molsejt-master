@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>&lt;!DOCTYPE html&gt;</title>
+<style>
+/* pdf2html base stylesheet — fixed-layout, faithful page reproduction. */
+html, body { margin: 0; padding: 0; }
+body { background: #e8e8e8; }
+
+/* One page = a positioning context sized to the PDF page box (CSS px). isolation:isolate makes it a
+   stacking context so each page's per-element paint-order z-indexes stay self-contained (and the fixed
+   sidebars keep sitting above every page's content, form fields included). */
+.page {
+	position: relative;
+	isolation: isolate;
+	margin: 8px auto;
+	background: #fff;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, .3);
+	overflow: hidden;
+}
+
+/* The text-suppressed background raster (vectors + images), behind the text. */
+.bg {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	user-select: none;
+	-webkit-user-select: none;
+	pointer-events: none;
+}
+
+/* Type3-only transparent overlay (Type3Mode.IMAGE): Type3 glyph shapes above the background, below text. */
+.t3o {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	user-select: none;
+	-webkit-user-select: none;
+	pointer-events: none;
+	image-orientation: none;
+}
+
+/* A positioned text run. transform + font-size carry position/rotation/scale; the pooled style class
+   carries font-family/size/color. Runs are emitted in logical reading order (tagged PDFs) but carry an
+   inline z-index equal to their paint sequence, so visual stacking is unaffected by the DOM order. */
+.t {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	white-space: pre;
+	line-height: 1;
+	transform-origin: 0 0;
+	display: inline-block;
+}
+
+/* An extracted image. Each element carries an inline z-index equal to its paint sequence (this class value
+   is only a fallback), so images stack correctly over/under text and vectors no matter the DOM order. */
+.im {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	transform-origin: 0 0;
+	display: block;
+	/* PDF placement ignores EXIF Orientation; browsers honour it by default. Pass-through JPEGs may carry
+	   an Orientation tag, so pin it off to match the PDF (no-op for re-encoded images, which have no EXIF). */
+	image-orientation: none;
+}
+
+/* An extracted vector layer (SVG). Carries an inline z-index equal to its group's paint sequence (this
+   class value is only a fallback), so it layers correctly against text and images regardless of DOM order. */
+.vec {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 1;
+	overflow: visible;
+	pointer-events: none;
+}
+
+/* Zero-size internal-link target anchor at a destination's exact Y; scroll lands here, not the page top. */
+.dst {
+	position: absolute;
+	left: 0;
+	width: 0;
+	height: 0;
+	scroll-margin-top: 8px;
+}
+
+/* Zero-size holder for <clipPath> defs referenced by clipped vector paths; takes no layout space. */
+.cdefs {
+	position: absolute;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+}
+
+/* A detected ruled table (opt-in): a real, copyable/accessible <table> sized to the grid, laid over the
+   visual layer. Cells are transparent and border-less so the ruling lines and fills underneath show. */
+.tbl {
+	position: absolute;
+	z-index: 1000000000; /* above the paint-order content band (runs/images/vectors carry z-index = paint seq) */
+	border-collapse: collapse;
+	table-layout: fixed;
+	margin: 0;
+	color: #000;
+	line-height: 1.1;
+}
+.tbl td {
+	border: 0;
+	padding: 1px 2px;
+	overflow: hidden;
+	vertical-align: middle;
+	text-align: left;
+	white-space: normal;
+	word-break: break-word;
+}
+
+/* Interactive link boxes and form controls, above the text/image/table layer (which uses a paint-order
+   z-index band). Kept below the fixed sidebars (z-index:10 in the root context; each .page isolates its
+   own high z-indexes). */
+.lnk {
+	position: absolute;
+	z-index: 2000000000;
+	display: block;
+}
+
+.fld {
+	position: absolute;
+	z-index: 2000000000;
+	box-sizing: border-box;
+	font-size: 12px;
+	margin: 0;
+}
+
+/* Collapsible navigation sidebars (opt-in): outline (bookmarks) on the left, thumbnails on the right.
+   Both are fixed, scroll independently, sit above the pages and are hidden when printing. */
+.toc, .thumbs {
+	position: fixed;
+	top: 0;
+	bottom: 0;
+	z-index: 10;
+	background: rgba(250, 250, 250, .97);
+	box-shadow: 0 0 6px rgba(0, 0, 0, .25);
+	overflow: auto;
+	font-family: sans-serif;
+	font-size: 13px;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.toc {
+	left: 0;
+	width: 250px;
+}
+.thumbs {
+	right: 0;
+	width: 172px;
+}
+.toc summary, .thumbs summary {
+	cursor: pointer;
+	padding: 8px 10px;
+	font-weight: bold;
+	position: sticky;
+	top: 0;
+	background: inherit;
+	border-bottom: 1px solid #ddd;
+}
+.toc ul {
+	list-style: none;
+	margin: 0;
+	padding-left: 12px;
+}
+.toc li {
+	margin: 1px 0;
+}
+.toc a, .toc span {
+	display: block;
+	padding: 2px 6px;
+	text-decoration: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.toc a {
+	color: #06c;
+}
+.toc a:hover {
+	text-decoration: underline;
+	background: #eef4ff;
+}
+.toc span {
+	color: #333;
+}
+.thumbs ol {
+	list-style: none;
+	margin: 0;
+	padding: 8px;
+}
+.thumbs li {
+	margin: 0 0 10px;
+	text-align: center;
+}
+.thumbs a {
+	text-decoration: none;
+	color: #666;
+	font-size: 11px;
+}
+.thumbs img {
+	display: block;
+	width: 140px;
+	height: auto;
+	margin: 0 auto 2px;
+	border: 1px solid #bbb;
+	background: #fff;
+}
+.thumbs a:hover img {
+	border-color: #06c;
+	box-shadow: 0 0 0 2px #cfe0ff;
+}
+
+/* Print / PDF round-trip: one source page per printed page, no chrome margins or shadow.
+   The exact paper size is pinned by a generated @page rule when all pages share one size. */
+@media print {
+	body { background: #fff; }
+	.toc, .thumbs { display: none; }
+	.page { margin: 0; box-shadow: none; break-after: page; }
+	.page:last-child { break-after: auto; }
+}
+.c0{font-family:"f0", sans-serif;font-size:16px;color:#454545}
+.c1{font-family:"f1", sans-serif;font-size:16px;color:#454545}
+.c2{font-family:"f2", sans-serif;font-size:16px;color:rgba(69,69,69,0)}
+@page{size:793.7px 1122.52px;margin:0}
+</style>
+</head>
+<body>
+<style>
+@font-face{font-family:"f0";src:url(data:font/woff;base64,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) format("woff");ascent-override:95.21%;descent-override:4.79%;line-gap-override:0%;}
+@font-face{font-family:"f1";src:url(data:font/woff;base64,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) format("woff");ascent-override:95.21%;descent-override:4.79%;line-gap-override:0%;}
+#p0{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p0">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">&lt;</div>
+<div class="c1 t" style="z-index:2;transform:matrix(1,0,0,1,41.17,53.33)">!</div>
+<div class="c0 t" style="z-index:3;transform:matrix(1,0,0,1,46.59,53.33)">DOCTYPE html&gt;</div>
+<div class="c0 t" style="z-index:16;transform:matrix(1,0,0,1,30.67,77.76)">&lt;html lang="hu"&gt;</div>
+<div class="c0 t" style="z-index:32;transform:matrix(1,0,0,1,30.67,102.18)">&lt;head&gt;</div>
+<div class="c0 t" style="z-index:38;transform:matrix(1,0,0,1,30.67,126.61)">  &lt;meta charset="UTF-8" /&gt;</div>
+<div class="c0 t" style="z-index:64;transform:matrix(1,0,0,1,30.67,151.04)">  &lt;meta name="viewport" content="width=device-width, initial-scale=1.0" /&gt;</div>
+<div class="c0 t" style="z-index:138;transform:matrix(1,0,0,1,30.67,175.46)">  &lt;title&gt;MolSejt Master — Sejt- és Molekuláris Biológia&lt;/title&gt;</div>
+<div class="c0 t" style="z-index:201;transform:matrix(1,0,0,1,30.67,199.89)">  &lt;style&gt;</div>
+<div class="c0 t" style="z-index:210;transform:matrix(1,0,0,1,30.67,224.32)">    </div>
+<div class="c0 t" style="z-index:214;transform:matrix(1,0,0,1,47.72,224.32)">:root {</div>
+<div class="c0 t" style="z-index:221;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:227;transform:matrix(1,0,0,1,56.24,248.75)">--bg: #0b1020;</div>
+<div class="c0 t" style="z-index:241;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:247;transform:matrix(1,0,0,1,56.24,273.17)">--surface: #131b33;</div>
+<div class="c0 t" style="z-index:266;transform:matrix(1,0,0,1,30.67,297.6)">      </div>
+<div class="c0 t" style="z-index:272;transform:matrix(1,0,0,1,56.24,297.6)">--surface-2: #1b2647;</div>
+<div class="c0 t" style="z-index:293;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:299;transform:matrix(1,0,0,1,56.24,322.03)">--text: #eef2ff;</div>
+<div class="c0 t" style="z-index:315;transform:matrix(1,0,0,1,30.67,346.45)">      </div>
+<div class="c0 t" style="z-index:321;transform:matrix(1,0,0,1,56.24,346.45)">--muted: #a5b4fc;</div>
+<div class="c0 t" style="z-index:338;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:344;transform:matrix(1,0,0,1,56.24,370.88)">--accent: #38bdf8;</div>
+<div class="c0 t" style="z-index:362;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:368;transform:matrix(1,0,0,1,56.24,395.31)">--accent-2: #818cf8;</div>
+<div class="c0 t" style="z-index:388;transform:matrix(1,0,0,1,30.67,419.74)">      </div>
+<div class="c0 t" style="z-index:394;transform:matrix(1,0,0,1,56.24,419.74)">--ok: #22c55e;</div>
+<div class="c0 t" style="z-index:408;transform:matrix(1,0,0,1,30.67,444.16)">      </div>
+<div class="c0 t" style="z-index:414;transform:matrix(1,0,0,1,56.24,444.16)">--bad: #ef4444;</div>
+<div class="c0 t" style="z-index:429;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:435;transform:matrix(1,0,0,1,56.24,468.59)">--border: rgba(255, 255, 255, 0.12);</div>
+<div class="c0 t" style="z-index:471;transform:matrix(1,0,0,1,30.67,493.02)">    </div>
+<div class="c0 t" style="z-index:475;transform:matrix(1,0,0,1,47.72,493.02)">}</div>
+<div class="c0 t" style="z-index:476;transform:matrix(1,0,0,1,30.67,541.87)">    </div>
+<div class="c0 t" style="z-index:480;transform:matrix(1,0,0,1,47.72,541.87)">* {</div>
+<div class="c0 t" style="z-index:483;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:489;transform:matrix(1,0,0,1,56.24,566.3)">box-sizing: border-box;</div>
+<div class="c0 t" style="z-index:512;transform:matrix(1,0,0,1,30.67,590.73)">      </div>
+<div class="c0 t" style="z-index:518;transform:matrix(1,0,0,1,56.24,590.73)">-webkit-tap-highlight-color: transparent;</div>
+<div class="c0 t" style="z-index:559;transform:matrix(1,0,0,1,30.67,615.15)">    </div>
+<div class="c0 t" style="z-index:563;transform:matrix(1,0,0,1,47.72,615.15)">}</div>
+<div class="c0 t" style="z-index:564;transform:matrix(1,0,0,1,30.67,664.01)">    </div>
+<div class="c0 t" style="z-index:568;transform:matrix(1,0,0,1,47.72,664.01)">body {</div>
+<div class="c0 t" style="z-index:574;transform:matrix(1,0,0,1,30.67,688.43)">      </div>
+<div class="c0 t" style="z-index:580;transform:matrix(1,0,0,1,56.24,688.43)">margin: 0;</div>
+<div class="c0 t" style="z-index:590;transform:matrix(1,0,0,1,30.67,712.86)">      </div>
+<div class="c0 t" style="z-index:596;transform:matrix(1,0,0,1,56.24,712.86)">font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, </div>
+<div class="c0 t" style="z-index:682;transform:matrix(1,0,0,1,30.67,737.29)">sans-serif;</div>
+<div class="c0 t" style="z-index:693;transform:matrix(1,0,0,1,30.67,761.71)">      </div>
+<div class="c0 t" style="z-index:699;transform:matrix(1,0,0,1,56.24,761.71)">background: radial-gradient(circle at top right, #172554 0%, var(--bg) 55%);</div>
+<div class="c0 t" style="z-index:775;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:781;transform:matrix(1,0,0,1,56.24,786.14)">color: var(--text);</div>
+<div class="c0 t" style="z-index:800;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:806;transform:matrix(1,0,0,1,56.24,810.57)">min-height: 100vh;</div>
+<div class="c0 t" style="z-index:824;transform:matrix(1,0,0,1,30.67,835)">      </div>
+<div class="c0 t" style="z-index:830;transform:matrix(1,0,0,1,56.24,835)">line-height: 1.5;</div>
+<div class="c0 t" style="z-index:847;transform:matrix(1,0,0,1,30.67,859.42)">    </div>
+<div class="c0 t" style="z-index:851;transform:matrix(1,0,0,1,47.72,859.42)">}</div>
+<div class="c0 t" style="z-index:852;transform:matrix(1,0,0,1,30.67,908.28)">    </div>
+<div class="c0 t" style="z-index:856;transform:matrix(1,0,0,1,47.72,908.28)">header {</div>
+<div class="c0 t" style="z-index:864;transform:matrix(1,0,0,1,30.67,932.7)">      </div>
+<div class="c0 t" style="z-index:870;transform:matrix(1,0,0,1,56.24,932.7)">padding: 20px;</div>
+<div class="c0 t" style="z-index:884;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:890;transform:matrix(1,0,0,1,56.24,957.13)">border-bottom: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:929;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:935;transform:matrix(1,0,0,1,56.24,981.56)">background: rgba(11, 16, 32, 0.8);</div>
+<div class="c0 t" style="z-index:969;transform:matrix(1,0,0,1,30.67,1005.99)">      </div>
+<div class="c0 t" style="z-index:975;transform:matrix(1,0,0,1,56.24,1005.99)">backdrop-filter: blur(10px);</div>
+<div class="c0 t" style="z-index:1003;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:1009;transform:matrix(1,0,0,1,56.24,1030.41)">position: sticky;</div>
+</div>
+<style>
+#p1{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p1">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">top: 0;</div>
+<div class="c0 t" style="z-index:14;transform:matrix(1,0,0,1,30.67,77.76)">      </div>
+<div class="c0 t" style="z-index:20;transform:matrix(1,0,0,1,56.24,77.76)">z-index: 10;</div>
+<div class="c0 t" style="z-index:32;transform:matrix(1,0,0,1,30.67,102.18)">    </div>
+<div class="c0 t" style="z-index:36;transform:matrix(1,0,0,1,47.72,102.18)">}</div>
+<div class="c0 t" style="z-index:37;transform:matrix(1,0,0,1,30.67,151.04)">    .</div>
+<div class="c0 t" style="z-index:42;transform:matrix(1,0,0,1,51.85,151.04)">wrap {</div>
+<div class="c0 t" style="z-index:48;transform:matrix(1,0,0,1,30.67,175.46)">      </div>
+<div class="c0 t" style="z-index:54;transform:matrix(1,0,0,1,56.24,175.46)">max-width: 920px;</div>
+<div class="c0 t" style="z-index:71;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:77;transform:matrix(1,0,0,1,56.24,199.89)">margin: 0 auto;</div>
+<div class="c0 t" style="z-index:92;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:98;transform:matrix(1,0,0,1,56.24,224.32)">padding: 20px;</div>
+<div class="c0 t" style="z-index:112;transform:matrix(1,0,0,1,30.67,248.75)">    </div>
+<div class="c0 t" style="z-index:116;transform:matrix(1,0,0,1,47.72,248.75)">}</div>
+<div class="c0 t" style="z-index:117;transform:matrix(1,0,0,1,30.67,297.6)">    .</div>
+<div class="c0 t" style="z-index:122;transform:matrix(1,0,0,1,52.76,297.6)">topbar {</div>
+<div class="c0 t" style="z-index:130;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:136;transform:matrix(1,0,0,1,56.24,322.03)">max-width: 920px;</div>
+<div class="c0 t" style="z-index:153;transform:matrix(1,0,0,1,30.67,346.45)">      </div>
+<div class="c0 t" style="z-index:159;transform:matrix(1,0,0,1,56.24,346.45)">margin: 0 auto;</div>
+<div class="c0 t" style="z-index:174;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:180;transform:matrix(1,0,0,1,56.24,370.88)">display: flex;</div>
+<div class="c0 t" style="z-index:194;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:200;transform:matrix(1,0,0,1,56.24,395.31)">flex-wrap: wrap;</div>
+<div class="c0 t" style="z-index:216;transform:matrix(1,0,0,1,30.67,419.73)">      </div>
+<div class="c0 t" style="z-index:222;transform:matrix(1,0,0,1,56.24,419.73)">align-items: center;</div>
+<div class="c0 t" style="z-index:242;transform:matrix(1,0,0,1,30.67,444.16)">      </div>
+<div class="c0 t" style="z-index:248;transform:matrix(1,0,0,1,56.24,444.16)">justify-content: space-between;</div>
+<div class="c0 t" style="z-index:279;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:285;transform:matrix(1,0,0,1,56.24,468.59)">gap: 12px;</div>
+<div class="c0 t" style="z-index:295;transform:matrix(1,0,0,1,30.67,493.02)">    </div>
+<div class="c0 t" style="z-index:299;transform:matrix(1,0,0,1,47.72,493.02)">}</div>
+<div class="c0 t" style="z-index:300;transform:matrix(1,0,0,1,30.67,541.87)">    </div>
+<div class="c0 t" style="z-index:304;transform:matrix(1,0,0,1,47.72,541.87)">h1 {</div>
+<div class="c0 t" style="z-index:308;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:314;transform:matrix(1,0,0,1,56.24,566.3)">margin: 0;</div>
+<div class="c0 t" style="z-index:324;transform:matrix(1,0,0,1,30.67,590.72)">      </div>
+<div class="c0 t" style="z-index:330;transform:matrix(1,0,0,1,56.24,590.72)">font-size: 1.4rem;</div>
+<div class="c0 t" style="z-index:348;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:354;transform:matrix(1,0,0,1,56.24,615.15)">letter-spacing: 0.3px;</div>
+<div class="c0 t" style="z-index:376;transform:matrix(1,0,0,1,30.67,639.58)">    </div>
+<div class="c0 t" style="z-index:380;transform:matrix(1,0,0,1,47.72,639.58)">}</div>
+<div class="c0 t" style="z-index:381;transform:matrix(1,0,0,1,30.67,688.43)">    .</div>
+<div class="c0 t" style="z-index:386;transform:matrix(1,0,0,1,52.98,688.43)">badge {</div>
+<div class="c0 t" style="z-index:393;transform:matrix(1,0,0,1,30.67,712.86)">      </div>
+<div class="c0 t" style="z-index:399;transform:matrix(1,0,0,1,56.24,712.86)">display: inline-block;</div>
+<div class="c0 t" style="z-index:421;transform:matrix(1,0,0,1,30.67,737.29)">      </div>
+<div class="c0 t" style="z-index:427;transform:matrix(1,0,0,1,56.24,737.29)">padding: 6px 12px;</div>
+<div class="c0 t" style="z-index:445;transform:matrix(1,0,0,1,30.67,761.71)">      </div>
+<div class="c0 t" style="z-index:451;transform:matrix(1,0,0,1,56.24,761.71)">border-radius: 999px;</div>
+<div class="c0 t" style="z-index:472;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:478;transform:matrix(1,0,0,1,56.24,786.14)">background: var(--surface-2);</div>
+<div class="c0 t" style="z-index:507;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:513;transform:matrix(1,0,0,1,56.24,810.57)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:545;transform:matrix(1,0,0,1,30.67,835)">      </div>
+<div class="c0 t" style="z-index:551;transform:matrix(1,0,0,1,56.24,835)">font-weight: 600;</div>
+<div class="c0 t" style="z-index:568;transform:matrix(1,0,0,1,30.67,859.42)">      </div>
+<div class="c0 t" style="z-index:574;transform:matrix(1,0,0,1,56.24,859.42)">font-size: 0.9rem;</div>
+<div class="c0 t" style="z-index:592;transform:matrix(1,0,0,1,30.67,883.85)">      </div>
+<div class="c0 t" style="z-index:598;transform:matrix(1,0,0,1,56.24,883.85)">color: var(--accent);</div>
+<div class="c0 t" style="z-index:619;transform:matrix(1,0,0,1,30.67,908.28)">    </div>
+<div class="c0 t" style="z-index:623;transform:matrix(1,0,0,1,47.72,908.28)">}</div>
+<div class="c0 t" style="z-index:624;transform:matrix(1,0,0,1,30.67,957.13)">    .</div>
+<div class="c0 t" style="z-index:629;transform:matrix(1,0,0,1,52.76,957.13)">tabs {</div>
+<div class="c0 t" style="z-index:635;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:641;transform:matrix(1,0,0,1,56.24,981.56)">display: flex;</div>
+<div class="c0 t" style="z-index:655;transform:matrix(1,0,0,1,30.67,1005.99)">      </div>
+<div class="c0 t" style="z-index:661;transform:matrix(1,0,0,1,56.24,1005.99)">gap: 10px;</div>
+<div class="c0 t" style="z-index:671;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:677;transform:matrix(1,0,0,1,56.24,1030.41)">margin-bottom: 20px;</div>
+</div>
+<style>
+#p2{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p2">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">flex-wrap: wrap;</div>
+<div class="c0 t" style="z-index:23;transform:matrix(1,0,0,1,30.67,77.76)">    </div>
+<div class="c0 t" style="z-index:27;transform:matrix(1,0,0,1,47.72,77.76)">}</div>
+<div class="c0 t" style="z-index:28;transform:matrix(1,0,0,1,30.67,126.61)">    </div>
+<div class="c0 t" style="z-index:32;transform:matrix(1,0,0,1,47.72,126.61)">button.tab {</div>
+<div class="c0 t" style="z-index:44;transform:matrix(1,0,0,1,30.67,151.04)">      </div>
+<div class="c0 t" style="z-index:50;transform:matrix(1,0,0,1,56.24,151.04)">background: var(--surface);</div>
+<div class="c0 t" style="z-index:77;transform:matrix(1,0,0,1,30.67,175.46)">      </div>
+<div class="c0 t" style="z-index:83;transform:matrix(1,0,0,1,56.24,175.46)">color: var(--text);</div>
+<div class="c0 t" style="z-index:102;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:108;transform:matrix(1,0,0,1,56.24,199.89)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:140;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:146;transform:matrix(1,0,0,1,56.24,224.32)">padding: 12px 18px;</div>
+<div class="c0 t" style="z-index:165;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:171;transform:matrix(1,0,0,1,56.24,248.75)">border-radius: 12px;</div>
+<div class="c0 t" style="z-index:191;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:197;transform:matrix(1,0,0,1,56.24,273.17)">font-size: 1rem;</div>
+<div class="c0 t" style="z-index:213;transform:matrix(1,0,0,1,30.67,297.6)">      </div>
+<div class="c0 t" style="z-index:219;transform:matrix(1,0,0,1,56.24,297.6)">font-weight: 600;</div>
+<div class="c0 t" style="z-index:236;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:242;transform:matrix(1,0,0,1,56.24,322.03)">cursor: pointer;</div>
+<div class="c0 t" style="z-index:258;transform:matrix(1,0,0,1,30.67,346.45)">    </div>
+<div class="c0 t" style="z-index:262;transform:matrix(1,0,0,1,47.72,346.45)">}</div>
+<div class="c0 t" style="z-index:263;transform:matrix(1,0,0,1,30.67,395.31)">    </div>
+<div class="c0 t" style="z-index:267;transform:matrix(1,0,0,1,47.72,395.31)">button.tab.active {</div>
+<div class="c0 t" style="z-index:286;transform:matrix(1,0,0,1,30.67,419.73)">      </div>
+<div class="c0 t" style="z-index:292;transform:matrix(1,0,0,1,56.24,419.73)">background: linear-gradient(135deg, var(--accent), var(--accent-2));</div>
+<div class="c0 t" style="z-index:360;transform:matrix(1,0,0,1,30.67,444.16)">      </div>
+<div class="c0 t" style="z-index:366;transform:matrix(1,0,0,1,56.24,444.16)">color: #071024;</div>
+<div class="c0 t" style="z-index:381;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:387;transform:matrix(1,0,0,1,56.24,468.59)">border-color: transparent;</div>
+<div class="c0 t" style="z-index:413;transform:matrix(1,0,0,1,30.67,493.02)">    </div>
+<div class="c0 t" style="z-index:417;transform:matrix(1,0,0,1,47.72,493.02)">}</div>
+<div class="c0 t" style="z-index:418;transform:matrix(1,0,0,1,30.67,541.87)">    .</div>
+<div class="c0 t" style="z-index:423;transform:matrix(1,0,0,1,52.67,541.87)">card {</div>
+<div class="c0 t" style="z-index:429;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:435;transform:matrix(1,0,0,1,56.24,566.3)">background: var(--surface);</div>
+<div class="c0 t" style="z-index:462;transform:matrix(1,0,0,1,30.67,590.72)">      </div>
+<div class="c0 t" style="z-index:468;transform:matrix(1,0,0,1,56.24,590.72)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:500;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:506;transform:matrix(1,0,0,1,56.24,615.15)">border-radius: 18px;</div>
+<div class="c0 t" style="z-index:526;transform:matrix(1,0,0,1,30.67,639.58)">      </div>
+<div class="c0 t" style="z-index:532;transform:matrix(1,0,0,1,56.24,639.58)">padding: 22px;</div>
+<div class="c0 t" style="z-index:546;transform:matrix(1,0,0,1,30.67,664.01)">      </div>
+<div class="c0 t" style="z-index:552;transform:matrix(1,0,0,1,56.24,664.01)">margin-bottom: 20px;</div>
+<div class="c0 t" style="z-index:572;transform:matrix(1,0,0,1,30.67,688.43)">      </div>
+<div class="c0 t" style="z-index:578;transform:matrix(1,0,0,1,56.24,688.43)">box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);</div>
+<div class="c0 t" style="z-index:622;transform:matrix(1,0,0,1,30.67,712.86)">    </div>
+<div class="c0 t" style="z-index:626;transform:matrix(1,0,0,1,47.72,712.86)">}</div>
+<div class="c0 t" style="z-index:627;transform:matrix(1,0,0,1,30.67,761.71)">    .</div>
+<div class="c0 t" style="z-index:632;transform:matrix(1,0,0,1,52.67,761.71)">q-meta {</div>
+<div class="c0 t" style="z-index:640;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:646;transform:matrix(1,0,0,1,56.24,786.14)">color: var(--muted);</div>
+<div class="c0 t" style="z-index:666;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:672;transform:matrix(1,0,0,1,56.24,810.57)">font-size: 0.9rem;</div>
+<div class="c0 t" style="z-index:690;transform:matrix(1,0,0,1,30.67,834.99)">      </div>
+<div class="c0 t" style="z-index:696;transform:matrix(1,0,0,1,56.24,834.99)">margin-bottom: 8px;</div>
+<div class="c0 t" style="z-index:715;transform:matrix(1,0,0,1,30.67,859.42)">      </div>
+<div class="c0 t" style="z-index:721;transform:matrix(1,0,0,1,56.24,859.42)">font-weight: 600;</div>
+<div class="c0 t" style="z-index:738;transform:matrix(1,0,0,1,30.67,883.85)">    </div>
+<div class="c0 t" style="z-index:742;transform:matrix(1,0,0,1,47.72,883.85)">}</div>
+<div class="c0 t" style="z-index:743;transform:matrix(1,0,0,1,30.67,932.7)">    .</div>
+<div class="c0 t" style="z-index:748;transform:matrix(1,0,0,1,52.67,932.7)">q-title {</div>
+<div class="c0 t" style="z-index:757;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:763;transform:matrix(1,0,0,1,56.24,957.13)">font-size: 1.2rem;</div>
+<div class="c0 t" style="z-index:781;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:787;transform:matrix(1,0,0,1,56.24,981.56)">margin: 0 0 16px;</div>
+<div class="c0 t" style="z-index:804;transform:matrix(1,0,0,1,30.67,1005.99)">    </div>
+<div class="c0 t" style="z-index:808;transform:matrix(1,0,0,1,47.72,1005.99)">}</div>
+</div>
+<style>
+#p3{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p3">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">    .</div>
+<div class="c0 t" style="z-index:6;transform:matrix(1,0,0,1,52.67,53.33)">options {</div>
+<div class="c0 t" style="z-index:15;transform:matrix(1,0,0,1,30.67,77.76)">      </div>
+<div class="c0 t" style="z-index:21;transform:matrix(1,0,0,1,56.24,77.76)">display: grid;</div>
+<div class="c0 t" style="z-index:35;transform:matrix(1,0,0,1,30.67,102.18)">      </div>
+<div class="c0 t" style="z-index:41;transform:matrix(1,0,0,1,56.24,102.18)">gap: 12px;</div>
+<div class="c0 t" style="z-index:51;transform:matrix(1,0,0,1,30.67,126.61)">    </div>
+<div class="c0 t" style="z-index:55;transform:matrix(1,0,0,1,47.72,126.61)">}</div>
+<div class="c0 t" style="z-index:56;transform:matrix(1,0,0,1,30.67,175.47)">    </div>
+<div class="c0 t" style="z-index:60;transform:matrix(1,0,0,1,47.72,175.47)">button.opt {</div>
+<div class="c0 t" style="z-index:72;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:78;transform:matrix(1,0,0,1,56.24,199.89)">text-align: left;</div>
+<div class="c0 t" style="z-index:95;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:101;transform:matrix(1,0,0,1,56.24,224.32)">width: 100%;</div>
+<div class="c0 t" style="z-index:113;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:119;transform:matrix(1,0,0,1,56.24,248.75)">padding: 14px 16px;</div>
+<div class="c0 t" style="z-index:138;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:144;transform:matrix(1,0,0,1,56.24,273.17)">border-radius: 12px;</div>
+<div class="c0 t" style="z-index:164;transform:matrix(1,0,0,1,30.67,297.6)">      </div>
+<div class="c0 t" style="z-index:170;transform:matrix(1,0,0,1,56.24,297.6)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:202;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:208;transform:matrix(1,0,0,1,56.24,322.03)">background: var(--surface-2);</div>
+<div class="c0 t" style="z-index:237;transform:matrix(1,0,0,1,30.67,346.45)">      </div>
+<div class="c0 t" style="z-index:243;transform:matrix(1,0,0,1,56.24,346.45)">color: var(--text);</div>
+<div class="c0 t" style="z-index:262;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:268;transform:matrix(1,0,0,1,56.24,370.88)">font-size: 1rem;</div>
+<div class="c0 t" style="z-index:284;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:290;transform:matrix(1,0,0,1,56.24,395.31)">cursor: pointer;</div>
+<div class="c0 t" style="z-index:306;transform:matrix(1,0,0,1,30.67,419.74)">      </div>
+<div class="c0 t" style="z-index:312;transform:matrix(1,0,0,1,56.24,419.74)">transition: transform 0.08s ease, border-color 0.15s ease;</div>
+<div class="c0 t" style="z-index:370;transform:matrix(1,0,0,1,30.67,444.16)">    </div>
+<div class="c0 t" style="z-index:374;transform:matrix(1,0,0,1,47.72,444.16)">}</div>
+<div class="c0 t" style="z-index:375;transform:matrix(1,0,0,1,30.67,493.02)">    </div>
+<div class="c0 t" style="z-index:379;transform:matrix(1,0,0,1,47.72,493.02)">button.opt:hover:not(:disabled) {</div>
+<div class="c0 t" style="z-index:412;transform:matrix(1,0,0,1,30.67,517.44)">      </div>
+<div class="c0 t" style="z-index:418;transform:matrix(1,0,0,1,56.24,517.44)">border-color: var(--accent);</div>
+<div class="c0 t" style="z-index:446;transform:matrix(1,0,0,1,30.67,541.87)">      </div>
+<div class="c0 t" style="z-index:452;transform:matrix(1,0,0,1,56.24,541.87)">transform: translateY(-1px);</div>
+<div class="c0 t" style="z-index:480;transform:matrix(1,0,0,1,30.67,566.3)">    </div>
+<div class="c0 t" style="z-index:484;transform:matrix(1,0,0,1,47.72,566.3)">}</div>
+<div class="c0 t" style="z-index:485;transform:matrix(1,0,0,1,30.67,615.15)">    </div>
+<div class="c0 t" style="z-index:489;transform:matrix(1,0,0,1,47.72,615.15)">button.opt.correct {</div>
+<div class="c0 t" style="z-index:509;transform:matrix(1,0,0,1,30.67,639.58)">      </div>
+<div class="c0 t" style="z-index:515;transform:matrix(1,0,0,1,56.24,639.58)">background: rgba(34, 197, 94, 0.2);</div>
+<div class="c0 t" style="z-index:550;transform:matrix(1,0,0,1,30.67,664.01)">      </div>
+<div class="c0 t" style="z-index:556;transform:matrix(1,0,0,1,56.24,664.01)">border-color: var(--ok);</div>
+<div class="c0 t" style="z-index:580;transform:matrix(1,0,0,1,30.67,688.43)">      </div>
+<div class="c0 t" style="z-index:586;transform:matrix(1,0,0,1,56.24,688.43)">color: #dcfce7;</div>
+<div class="c0 t" style="z-index:601;transform:matrix(1,0,0,1,30.67,712.86)">    </div>
+<div class="c0 t" style="z-index:605;transform:matrix(1,0,0,1,47.72,712.86)">}</div>
+<div class="c0 t" style="z-index:606;transform:matrix(1,0,0,1,30.67,761.71)">    </div>
+<div class="c0 t" style="z-index:610;transform:matrix(1,0,0,1,47.72,761.71)">button.opt.wrong {</div>
+<div class="c0 t" style="z-index:628;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:634;transform:matrix(1,0,0,1,56.24,786.14)">background: rgba(239, 68, 68, 0.2);</div>
+<div class="c0 t" style="z-index:669;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:675;transform:matrix(1,0,0,1,56.24,810.57)">border-color: var(--bad);</div>
+<div class="c0 t" style="z-index:700;transform:matrix(1,0,0,1,30.67,835)">      </div>
+<div class="c0 t" style="z-index:706;transform:matrix(1,0,0,1,56.24,835)">color: #fee2e2;</div>
+<div class="c0 t" style="z-index:721;transform:matrix(1,0,0,1,30.67,859.42)">    </div>
+<div class="c0 t" style="z-index:725;transform:matrix(1,0,0,1,47.72,859.42)">}</div>
+<div class="c0 t" style="z-index:726;transform:matrix(1,0,0,1,30.67,908.28)">    .</div>
+<div class="c0 t" style="z-index:731;transform:matrix(1,0,0,1,52.39,908.28)">feedback {</div>
+<div class="c0 t" style="z-index:741;transform:matrix(1,0,0,1,30.67,932.7)">      </div>
+<div class="c0 t" style="z-index:747;transform:matrix(1,0,0,1,56.24,932.7)">margin-top: 16px;</div>
+<div class="c0 t" style="z-index:764;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:770;transform:matrix(1,0,0,1,56.24,957.13)">padding: 14px 16px;</div>
+<div class="c0 t" style="z-index:789;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:795;transform:matrix(1,0,0,1,56.24,981.56)">border-radius: 12px;</div>
+<div class="c0 t" style="z-index:815;transform:matrix(1,0,0,1,30.67,1005.99)">      </div>
+<div class="c0 t" style="z-index:821;transform:matrix(1,0,0,1,56.24,1005.99)">background: rgba(15, 23, 42, 0.75);</div>
+<div class="c0 t" style="z-index:856;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:862;transform:matrix(1,0,0,1,56.24,1030.41)">border-left: 4px solid var(--accent);</div>
+</div>
+<style>
+#p4{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p4">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">display: none;</div>
+<div class="c0 t" style="z-index:21;transform:matrix(1,0,0,1,30.67,77.76)">    </div>
+<div class="c0 t" style="z-index:25;transform:matrix(1,0,0,1,47.72,77.76)">}</div>
+<div class="c0 t" style="z-index:26;transform:matrix(1,0,0,1,30.67,126.61)">    .</div>
+<div class="c0 t" style="z-index:31;transform:matrix(1,0,0,1,52.39,126.61)">feedback.show {</div>
+<div class="c0 t" style="z-index:46;transform:matrix(1,0,0,1,30.67,151.04)">      </div>
+<div class="c0 t" style="z-index:52;transform:matrix(1,0,0,1,56.24,151.04)">display: block;</div>
+<div class="c0 t" style="z-index:67;transform:matrix(1,0,0,1,30.67,175.47)">    </div>
+<div class="c0 t" style="z-index:71;transform:matrix(1,0,0,1,47.72,175.47)">}</div>
+<div class="c0 t" style="z-index:72;transform:matrix(1,0,0,1,30.67,224.32)">    .</div>
+<div class="c0 t" style="z-index:77;transform:matrix(1,0,0,1,52.98,224.32)">actions {</div>
+<div class="c0 t" style="z-index:86;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:92;transform:matrix(1,0,0,1,56.24,248.75)">display: flex;</div>
+<div class="c0 t" style="z-index:106;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:112;transform:matrix(1,0,0,1,56.24,273.17)">justify-content: space-between;</div>
+<div class="c0 t" style="z-index:143;transform:matrix(1,0,0,1,30.67,297.6)">      </div>
+<div class="c0 t" style="z-index:149;transform:matrix(1,0,0,1,56.24,297.6)">align-items: center;</div>
+<div class="c0 t" style="z-index:169;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:175;transform:matrix(1,0,0,1,56.24,322.03)">gap: 12px;</div>
+<div class="c0 t" style="z-index:185;transform:matrix(1,0,0,1,30.67,346.45)">      </div>
+<div class="c0 t" style="z-index:191;transform:matrix(1,0,0,1,56.24,346.45)">margin-top: 20px;</div>
+<div class="c0 t" style="z-index:208;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:214;transform:matrix(1,0,0,1,56.24,370.88)">flex-wrap: wrap;</div>
+<div class="c0 t" style="z-index:230;transform:matrix(1,0,0,1,30.67,395.31)">    </div>
+<div class="c0 t" style="z-index:234;transform:matrix(1,0,0,1,47.72,395.31)">}</div>
+<div class="c0 t" style="z-index:235;transform:matrix(1,0,0,1,30.67,444.16)">    </div>
+<div class="c0 t" style="z-index:239;transform:matrix(1,0,0,1,47.72,444.16)">button.primary {</div>
+<div class="c0 t" style="z-index:255;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:261;transform:matrix(1,0,0,1,56.24,468.59)">background: var(--accent);</div>
+<div class="c0 t" style="z-index:287;transform:matrix(1,0,0,1,30.67,493.02)">      </div>
+<div class="c0 t" style="z-index:293;transform:matrix(1,0,0,1,56.24,493.02)">color: #061021;</div>
+<div class="c0 t" style="z-index:308;transform:matrix(1,0,0,1,30.67,517.44)">      </div>
+<div class="c0 t" style="z-index:314;transform:matrix(1,0,0,1,56.24,517.44)">border: none;</div>
+<div class="c0 t" style="z-index:327;transform:matrix(1,0,0,1,30.67,541.87)">      </div>
+<div class="c0 t" style="z-index:333;transform:matrix(1,0,0,1,56.24,541.87)">padding: 12px 20px;</div>
+<div class="c0 t" style="z-index:352;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:358;transform:matrix(1,0,0,1,56.24,566.3)">border-radius: 12px;</div>
+<div class="c0 t" style="z-index:378;transform:matrix(1,0,0,1,30.67,590.73)">      </div>
+<div class="c0 t" style="z-index:384;transform:matrix(1,0,0,1,56.24,590.73)">font-weight: 700;</div>
+<div class="c0 t" style="z-index:401;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:407;transform:matrix(1,0,0,1,56.24,615.15)">font-size: 1rem;</div>
+<div class="c0 t" style="z-index:423;transform:matrix(1,0,0,1,30.67,639.58)">      </div>
+<div class="c0 t" style="z-index:429;transform:matrix(1,0,0,1,56.24,639.58)">cursor: pointer;</div>
+<div class="c0 t" style="z-index:445;transform:matrix(1,0,0,1,30.67,664.01)">    </div>
+<div class="c0 t" style="z-index:449;transform:matrix(1,0,0,1,47.72,664.01)">}</div>
+<div class="c0 t" style="z-index:450;transform:matrix(1,0,0,1,30.67,712.86)">    </div>
+<div class="c0 t" style="z-index:454;transform:matrix(1,0,0,1,47.72,712.86)">button.secondary {</div>
+<div class="c0 t" style="z-index:472;transform:matrix(1,0,0,1,30.67,737.29)">      </div>
+<div class="c0 t" style="z-index:478;transform:matrix(1,0,0,1,56.24,737.29)">background: transparent;</div>
+<div class="c0 t" style="z-index:502;transform:matrix(1,0,0,1,30.67,761.71)">      </div>
+<div class="c0 t" style="z-index:508;transform:matrix(1,0,0,1,56.24,761.71)">color: var(--text);</div>
+<div class="c0 t" style="z-index:527;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:533;transform:matrix(1,0,0,1,56.24,786.14)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:565;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:571;transform:matrix(1,0,0,1,56.24,810.57)">padding: 12px 18px;</div>
+<div class="c0 t" style="z-index:590;transform:matrix(1,0,0,1,30.67,835)">      </div>
+<div class="c0 t" style="z-index:596;transform:matrix(1,0,0,1,56.24,835)">border-radius: 12px;</div>
+<div class="c0 t" style="z-index:616;transform:matrix(1,0,0,1,30.67,859.42)">      </div>
+<div class="c0 t" style="z-index:622;transform:matrix(1,0,0,1,56.24,859.42)">font-weight: 600;</div>
+<div class="c0 t" style="z-index:639;transform:matrix(1,0,0,1,30.67,883.85)">      </div>
+<div class="c0 t" style="z-index:645;transform:matrix(1,0,0,1,56.24,883.85)">font-size: 1rem;</div>
+<div class="c0 t" style="z-index:661;transform:matrix(1,0,0,1,30.67,908.28)">      </div>
+<div class="c0 t" style="z-index:667;transform:matrix(1,0,0,1,56.24,908.28)">cursor: pointer;</div>
+<div class="c0 t" style="z-index:683;transform:matrix(1,0,0,1,30.67,932.7)">    </div>
+<div class="c0 t" style="z-index:687;transform:matrix(1,0,0,1,47.72,932.7)">}</div>
+<div class="c0 t" style="z-index:688;transform:matrix(1,0,0,1,30.67,981.56)">    .</div>
+<div class="c0 t" style="z-index:693;transform:matrix(1,0,0,1,52.98,981.56)">montage-grid {</div>
+<div class="c0 t" style="z-index:707;transform:matrix(1,0,0,1,30.67,1005.99)">      </div>
+<div class="c0 t" style="z-index:713;transform:matrix(1,0,0,1,56.24,1005.99)">display: grid;</div>
+<div class="c0 t" style="z-index:727;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:733;transform:matrix(1,0,0,1,56.24,1030.41)">grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));</div>
+</div>
+<style>
+@font-face{font-family:"f2";src:url(data:font/woff;base64,d09GRgABAAAAAAKQAAoAAAAAApwAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAAA9AAAAEcAAABgVPpaP2NtYXAAAAE8AAAAJwAAACwADOBUZ2x5ZgAAAWQAAABFAAAARvAyZ4doZWFkAAABrAAAADUAAAA2ENlaC2hoZWEAAAHkAAAAIAAAACQC/AJXaG10eAAAAgQAAAAIAAAACAZAAFtsb2NhAAACDAAAAAYAAAAGACMAFm1heHAAAAIUAAAAFgAAACAABQAJbmFtZQAAAiwAAABCAAAAYAQXFFZwb3N0AAACcAAAACAAAAAwdOg/7HjaY2BhnMA4gYGVgYGJg8mAgYGhAEIzNjBoMFxgQAWMyJwAFzcjBgcGhf//mX79t2dgYFZgOAhTwziBSRRIKTAwAADYKArfAHjaY2BgYGRgBmIGBh4GFgYFIM0ChED+A8X//yGk/AOwPAMAXjMHPQB42mNgYohmYGA6yqzAwMzAzsDAqCioKCyoKMjU/E+K8ZnT32lMz/6GMD378wCogIGJgZGBgVkRxASxGEE8BRAGANdpDAgAAAB42mNgZGBgAOIvq7+0xvPbfGXkZFYAijAc35bVAKKfHl8T///T/3fMPmBxTgYmkCgAlQMOYAAAAHjaY2BkYGD69d+egYFZ4c+V/1+ZtRmAIiiACQCfbwZUAyAAWwMgAAAAAAAWACMAAHjaY2BkYGBgYuAAYhBgZEADAAF8AA8AAHjaY2BgYGEwY2BmYGThZGAEshmgbCYGPiAPwmZhEGEQgrLZgDw1hjQGI4YghlSGdIZShhyGRIYisIgCphgA3XsIfgAAeNpjYGIAg/9zGIwYsAGgPCMTW6mhm6WrM5ALAFMqA4g=) format("woff");ascent-override:95.25%;descent-override:4.75%;line-gap-override:0%;}
+#p5{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p5">
+<img class="im" src="data:image/png;base64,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" style="z-index:624;width:20px;height:20px;transform:matrix(1,0,0,1,96,1029.52)" alt="">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">gap: 14px;</div>
+<div class="c0 t" style="z-index:17;transform:matrix(1,0,0,1,30.67,77.76)">      </div>
+<div class="c0 t" style="z-index:23;transform:matrix(1,0,0,1,56.24,77.76)">margin: 16px 0;</div>
+<div class="c0 t" style="z-index:38;transform:matrix(1,0,0,1,30.67,102.18)">    </div>
+<div class="c0 t" style="z-index:42;transform:matrix(1,0,0,1,47.72,102.18)">}</div>
+<div class="c0 t" style="z-index:43;transform:matrix(1,0,0,1,30.67,151.04)">    .</div>
+<div class="c0 t" style="z-index:48;transform:matrix(1,0,0,1,52.98,151.04)">panel {</div>
+<div class="c0 t" style="z-index:55;transform:matrix(1,0,0,1,30.67,175.46)">      </div>
+<div class="c0 t" style="z-index:61;transform:matrix(1,0,0,1,56.24,175.46)">background: var(--surface-2);</div>
+<div class="c0 t" style="z-index:90;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:96;transform:matrix(1,0,0,1,56.24,199.89)">border: 1px solid var(--border);</div>
+<div class="c0 t" style="z-index:128;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:134;transform:matrix(1,0,0,1,56.24,224.32)">border-radius: 14px;</div>
+<div class="c0 t" style="z-index:154;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:160;transform:matrix(1,0,0,1,56.24,248.75)">padding: 14px;</div>
+<div class="c0 t" style="z-index:174;transform:matrix(1,0,0,1,30.67,273.17)">    </div>
+<div class="c0 t" style="z-index:178;transform:matrix(1,0,0,1,47.72,273.17)">}</div>
+<div class="c0 t" style="z-index:179;transform:matrix(1,0,0,1,30.67,322.03)">    .</div>
+<div class="c0 t" style="z-index:184;transform:matrix(1,0,0,1,52.98,322.03)">panel svg {</div>
+<div class="c0 t" style="z-index:195;transform:matrix(1,0,0,1,30.67,346.45)">      </div>
+<div class="c0 t" style="z-index:201;transform:matrix(1,0,0,1,56.24,346.45)">width: 100%;</div>
+<div class="c0 t" style="z-index:213;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:219;transform:matrix(1,0,0,1,56.24,370.88)">height: 130px;</div>
+<div class="c0 t" style="z-index:233;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:239;transform:matrix(1,0,0,1,56.24,395.31)">display: block;</div>
+<div class="c0 t" style="z-index:254;transform:matrix(1,0,0,1,30.67,419.74)">      </div>
+<div class="c0 t" style="z-index:260;transform:matrix(1,0,0,1,56.24,419.74)">margin-bottom: 10px;</div>
+<div class="c0 t" style="z-index:280;transform:matrix(1,0,0,1,30.67,444.16)">      </div>
+<div class="c0 t" style="z-index:286;transform:matrix(1,0,0,1,56.24,444.16)">background: #090e1d;</div>
+<div class="c0 t" style="z-index:306;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:312;transform:matrix(1,0,0,1,56.24,468.59)">border-radius: 10px;</div>
+<div class="c0 t" style="z-index:332;transform:matrix(1,0,0,1,30.67,493.02)">    </div>
+<div class="c0 t" style="z-index:336;transform:matrix(1,0,0,1,47.72,493.02)">}</div>
+<div class="c0 t" style="z-index:337;transform:matrix(1,0,0,1,30.67,541.87)">    .</div>
+<div class="c0 t" style="z-index:342;transform:matrix(1,0,0,1,52.98,541.87)">panel-label {</div>
+<div class="c0 t" style="z-index:355;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:361;transform:matrix(1,0,0,1,56.24,566.3)">font-weight: 700;</div>
+<div class="c0 t" style="z-index:378;transform:matrix(1,0,0,1,30.67,590.73)">      </div>
+<div class="c0 t" style="z-index:384;transform:matrix(1,0,0,1,56.24,590.73)">color: var(--accent);</div>
+<div class="c0 t" style="z-index:405;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:411;transform:matrix(1,0,0,1,56.24,615.15)">margin-bottom: 4px;</div>
+<div class="c0 t" style="z-index:430;transform:matrix(1,0,0,1,30.67,639.58)">    </div>
+<div class="c0 t" style="z-index:434;transform:matrix(1,0,0,1,47.72,639.58)">}</div>
+<div class="c0 t" style="z-index:435;transform:matrix(1,0,0,1,30.67,688.43)">    .</div>
+<div class="c0 t" style="z-index:440;transform:matrix(1,0,0,1,52.98,688.43)">panel-desc {</div>
+<div class="c0 t" style="z-index:452;transform:matrix(1,0,0,1,30.67,712.86)">      </div>
+<div class="c0 t" style="z-index:458;transform:matrix(1,0,0,1,56.24,712.86)">font-size: 0.92rem;</div>
+<div class="c0 t" style="z-index:477;transform:matrix(1,0,0,1,30.67,737.29)">      </div>
+<div class="c0 t" style="z-index:483;transform:matrix(1,0,0,1,56.24,737.29)">color: #dbeafe;</div>
+<div class="c0 t" style="z-index:498;transform:matrix(1,0,0,1,30.67,761.71)">      </div>
+<div class="c0 t" style="z-index:504;transform:matrix(1,0,0,1,56.24,761.71)">margin: 0;</div>
+<div class="c0 t" style="z-index:514;transform:matrix(1,0,0,1,30.67,786.14)">    </div>
+<div class="c0 t" style="z-index:518;transform:matrix(1,0,0,1,47.72,786.14)">}</div>
+<div class="c0 t" style="z-index:519;transform:matrix(1,0,0,1,30.67,835)">    .</div>
+<div class="c0 t" style="z-index:524;transform:matrix(1,0,0,1,52.98,835)">hidden {</div>
+<div class="c0 t" style="z-index:532;transform:matrix(1,0,0,1,30.67,859.42)">      </div>
+<div class="c0 t" style="z-index:538;transform:matrix(1,0,0,1,56.24,859.42)">display: none;</div>
+<div class="c0 t" style="z-index:552;transform:matrix(1,0,0,1,30.67,883.85)">    </div>
+<div class="c0 t" style="z-index:556;transform:matrix(1,0,0,1,47.72,883.85)">}</div>
+<div class="c0 t" style="z-index:557;transform:matrix(1,0,0,1,30.67,908.28)">  &lt;/style&gt;</div>
+<div class="c0 t" style="z-index:567;transform:matrix(1,0,0,1,30.67,932.7)">&lt;/head&gt;</div>
+<div class="c0 t" style="z-index:574;transform:matrix(1,0,0,1,30.67,957.13)">&lt;body&gt;</div>
+<div class="c0 t" style="z-index:580;transform:matrix(1,0,0,1,30.67,981.56)">  &lt;header&gt;</div>
+<div class="c0 t" style="z-index:590;transform:matrix(1,0,0,1,30.67,1005.99)">    </div>
+<div class="c0 t" style="z-index:594;transform:matrix(1,0,0,1,47.72,1005.99)">&lt;div class="topbar"&gt;</div>
+<div class="c0 t" style="z-index:614;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:620;transform:matrix(1,0,0,1,56.24,1030.41)">&lt;h1&gt;</div>
+<div class="c2 t" style="z-index:625;transform:matrix(1,0,0,-1,165.15,-4938.98)"></div>
+<div class="c0 t" style="z-index:626;transform:matrix(1,0,0,1,117.24,1030.41)"> MolSejt Master&lt;/h1&gt;</div>
+</div>
+<style>
+#p6{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p6">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">&lt;div class="badge" id="scoreBadge"&gt;Pontszám: 0 / 0&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:63;transform:matrix(1,0,0,1,30.67,77.76)">    </div>
+<div class="c0 t" style="z-index:67;transform:matrix(1,0,0,1,47.72,77.76)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:73;transform:matrix(1,0,0,1,30.67,102.18)">  &lt;/header&gt;</div>
+<div class="c0 t" style="z-index:84;transform:matrix(1,0,0,1,30.67,151.04)">  &lt;main class="wrap"&gt;</div>
+<div class="c0 t" style="z-index:105;transform:matrix(1,0,0,1,30.67,175.46)">    </div>
+<div class="c0 t" style="z-index:109;transform:matrix(1,0,0,1,47.72,175.46)">&lt;div class="tabs"&gt;</div>
+<div class="c0 t" style="z-index:127;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:133;transform:matrix(1,0,0,1,56.24,199.89)">&lt;button class="tab active" id="tabQuiz" onclick="switchTab('quiz')"&gt;Interaktív Kvíz&lt;/</div>
+<div class="c0 t" style="z-index:218;transform:matrix(1,0,0,1,30.67,224.32)">button&gt;</div>
+<div class="c0 t" style="z-index:225;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:231;transform:matrix(1,0,0,1,56.24,248.75)">&lt;button class="tab" id="tabMontage" onclick="switchTab('montage')"&gt;Sejt- és DNS-</div>
+<div class="c0 t" style="z-index:311;transform:matrix(1,0,0,1,30.67,273.17)">Montázs&lt;/button&gt;</div>
+<div class="c0 t" style="z-index:327;transform:matrix(1,0,0,1,30.67,297.6)">    </div>
+<div class="c0 t" style="z-index:331;transform:matrix(1,0,0,1,47.72,297.6)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:337;transform:matrix(1,0,0,1,30.67,346.45)">    </div>
+<div class="c0 t" style="z-index:341;transform:matrix(1,0,0,1,47.72,346.45)">&lt;section id="quizSection" class="card"&gt;</div>
+<div class="c0 t" style="z-index:380;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:386;transform:matrix(1,0,0,1,56.24,370.88)">&lt;div class="q-meta" id="qMeta"&gt;1. kérdés&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:432;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:438;transform:matrix(1,0,0,1,56.24,395.31)">&lt;h2 class="q-title" id="qTitle"&gt;Kérdés betöltése...&lt;/h2&gt;</div>
+<div class="c0 t" style="z-index:494;transform:matrix(1,0,0,1,30.67,419.73)">      </div>
+<div class="c0 t" style="z-index:500;transform:matrix(1,0,0,1,56.24,419.73)">&lt;div class="options" id="optionsBox"&gt;&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:543;transform:matrix(1,0,0,1,30.67,444.16)">      </div>
+<div class="c0 t" style="z-index:549;transform:matrix(1,0,0,1,56.24,444.16)">&lt;div class="feedback" id="feedbackBox"&gt;&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:594;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:600;transform:matrix(1,0,0,1,56.24,468.59)">&lt;div class="actions"&gt;</div>
+<div class="c0 t" style="z-index:621;transform:matrix(1,0,0,1,30.67,493.02)">        </div>
+<div class="c0 t" style="z-index:629;transform:matrix(1,0,0,1,64.77,493.02)">&lt;button class="secondary" onclick="resetQuiz()"&gt;Újrakezdés&lt;/button&gt;</div>
+<div class="c0 t" style="z-index:696;transform:matrix(1,0,0,1,30.67,517.44)">        </div>
+<div class="c0 t" style="z-index:704;transform:matrix(1,0,0,1,64.77,517.44)">&lt;button class="primary" id="nextBtn" onclick="nextQuestion()"&gt;Következ</div>
+<div class="c1 t" style="z-index:774;transform:matrix(1,0,0,1,655.65,517.44)">ő</div>
+<div class="c0 t" style="z-index:775;transform:matrix(1,0,0,1,665.39,517.44)"> kérdés </div>
+<div class="c1 t" style="z-index:783;transform:matrix(1,0,0,1,727.06,517.44)">→</div>
+<div class="c0 t" style="z-index:784;transform:matrix(1,0,0,1,741.93,517.44)">&lt;/</div>
+<div class="c0 t" style="z-index:786;transform:matrix(1,0,0,1,30.67,541.87)">button&gt;</div>
+<div class="c0 t" style="z-index:793;transform:matrix(1,0,0,1,30.67,566.3)">      </div>
+<div class="c0 t" style="z-index:799;transform:matrix(1,0,0,1,56.24,566.3)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:805;transform:matrix(1,0,0,1,30.67,590.73)">    </div>
+<div class="c0 t" style="z-index:809;transform:matrix(1,0,0,1,47.72,590.73)">&lt;/section&gt;</div>
+<div class="c0 t" style="z-index:819;transform:matrix(1,0,0,1,30.67,639.58)">    </div>
+<div class="c0 t" style="z-index:823;transform:matrix(1,0,0,1,47.72,639.58)">&lt;section id="montageSection" class="card hidden"&gt;</div>
+<div class="c0 t" style="z-index:872;transform:matrix(1,0,0,1,30.67,664.01)">      </div>
+<div class="c0 t" style="z-index:878;transform:matrix(1,0,0,1,56.24,664.01)">&lt;h2 class="q-title"&gt;Molekuláris és sejtszint</div>
+<div class="c1 t" style="z-index:922;transform:matrix(1,0,0,1,402.19,664.01)">ű</div>
+<div class="c0 t" style="z-index:923;transform:matrix(1,0,0,1,411.97,664.01)"> folyamatok áttekintése&lt;/h2&gt;</div>
+<div class="c0 t" style="z-index:951;transform:matrix(1,0,0,1,30.67,688.43)">      </div>
+<div class="c0 t" style="z-index:957;transform:matrix(1,0,0,1,56.24,688.43)">&lt;p class="panel-desc"&gt;</div>
+<div class="c0 t" style="z-index:979;transform:matrix(1,0,0,1,30.67,712.86)">        </div>
+<div class="c0 t" style="z-index:987;transform:matrix(1,0,0,1,64.77,712.86)">Vizuális összefoglaló a központi dogmáról és a sejten belüli f</div>
+<div class="c1 t" style="z-index:1049;transform:matrix(1,0,0,1,538.78,712.86)">ő</div>
+<div class="c0 t" style="z-index:1050;transform:matrix(1,0,0,1,548.53,712.86)"> kompartmentekr</div>
+<div class="c1 t" style="z-index:1065;transform:matrix(1,0,0,1,683.54,712.86)">ő</div>
+<div class="c0 t" style="z-index:1066;transform:matrix(1,0,0,1,693.28,712.86)">l.</div>
+<div class="c0 t" style="z-index:1068;transform:matrix(1,0,0,1,30.67,737.29)">      </div>
+<div class="c0 t" style="z-index:1074;transform:matrix(1,0,0,1,56.24,737.29)">&lt;/p&gt;</div>
+<div class="c0 t" style="z-index:1078;transform:matrix(1,0,0,1,30.67,786.14)">      </div>
+<div class="c0 t" style="z-index:1084;transform:matrix(1,0,0,1,56.24,786.14)">&lt;div class="montage-grid"&gt;</div>
+<div class="c0 t" style="z-index:1110;transform:matrix(1,0,0,1,30.67,810.57)">        </div>
+<div class="c0 t" style="z-index:1118;transform:matrix(1,0,0,1,64.77,810.57)">&lt;div class="panel"&gt;</div>
+<div class="c0 t" style="z-index:1137;transform:matrix(1,0,0,1,30.67,835)">          </div>
+<div class="c0 t" style="z-index:1147;transform:matrix(1,0,0,1,73.29,835)">&lt;svg viewBox="0 0 240 130"&gt;</div>
+<div class="c0 t" style="z-index:1174;transform:matrix(1,0,0,1,30.67,859.42)">            </div>
+<div class="c0 t" style="z-index:1186;transform:matrix(1,0,0,1,81.82,859.42)">&lt;path d="M20,25 C60,25 60,105 100,105 C140,105 140,25 180,25 C200,25 210,45 </div>
+<div class="c0 t" style="z-index:1262;transform:matrix(1,0,0,1,30.67,883.85)">220,65" fill="none" stroke="#38bdf8" stroke-width="4"/&gt;</div>
+<div class="c0 t" style="z-index:1317;transform:matrix(1,0,0,1,30.67,908.28)">            </div>
+<div class="c0 t" style="z-index:1329;transform:matrix(1,0,0,1,81.82,908.28)">&lt;path d="M20,105 C60,105 60,25 100,25 C140,25 140,105 180,105 C200,105 210,85 </div>
+<div class="c0 t" style="z-index:1407;transform:matrix(1,0,0,1,30.67,932.7)">220,65" fill="none" stroke="#818cf8" stroke-width="4"/&gt;</div>
+<div class="c0 t" style="z-index:1462;transform:matrix(1,0,0,1,30.67,957.13)">            </div>
+<div class="c0 t" style="z-index:1474;transform:matrix(1,0,0,1,81.82,957.13)">&lt;line x1="45" y1="45" x2="45" y2="85" stroke="#94a3b8" stroke-width="2"/&gt;</div>
+<div class="c0 t" style="z-index:1547;transform:matrix(1,0,0,1,30.67,981.56)">            </div>
+<div class="c0 t" style="z-index:1559;transform:matrix(1,0,0,1,81.82,981.56)">&lt;line x1="75" y1="65" x2="75" y2="65" stroke="#94a3b8" stroke-width="2"/&gt;</div>
+<div class="c0 t" style="z-index:1632;transform:matrix(1,0,0,1,30.67,1005.99)">            </div>
+<div class="c0 t" style="z-index:1644;transform:matrix(1,0,0,1,81.82,1005.99)">&lt;line x1="120" y1="45" x2="120" y2="85" stroke="#94a3b8" stroke-width="2"/&gt;</div>
+<div class="c0 t" style="z-index:1719;transform:matrix(1,0,0,1,30.67,1030.41)">            </div>
+<div class="c0 t" style="z-index:1731;transform:matrix(1,0,0,1,81.82,1030.41)">&lt;line x1="165" y1="45" x2="165" y2="85" stroke="#94a3b8" stroke-width="2"/&gt;</div>
+</div>
+<style>
+#p7{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p7">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">          </div>
+<div class="c0 t" style="z-index:11;transform:matrix(1,0,0,1,73.29,53.33)">&lt;/svg&gt;</div>
+<div class="c0 t" style="z-index:17;transform:matrix(1,0,0,1,30.67,77.76)">          </div>
+<div class="c0 t" style="z-index:27;transform:matrix(1,0,0,1,73.29,77.76)">&lt;div class="panel-label"&gt;A — DNS kett</div>
+<div class="c1 t" style="z-index:64;transform:matrix(1,0,0,1,382.18,77.76)">ő</div>
+<div class="c0 t" style="z-index:65;transform:matrix(1,0,0,1,391.93,77.76)">s hélix&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:78;transform:matrix(1,0,0,1,30.67,102.18)">          </div>
+<div class="c0 t" style="z-index:88;transform:matrix(1,0,0,1,73.29,102.18)">&lt;p class="panel-desc"&gt;Komplementer bázispárosodás (A–T, G–C) és antiparallel </div>
+<div class="c0 t" style="z-index:165;transform:matrix(1,0,0,1,30.67,126.61)">szálak </div>
+<div class="c1 t" style="z-index:172;transform:matrix(1,0,0,1,84.81,126.61)">ő</div>
+<div class="c0 t" style="z-index:173;transform:matrix(1,0,0,1,94.56,126.61)">rzik a genetikai információt.&lt;/p&gt;</div>
+<div class="c0 t" style="z-index:206;transform:matrix(1,0,0,1,30.67,151.04)">        </div>
+<div class="c0 t" style="z-index:214;transform:matrix(1,0,0,1,64.77,151.04)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:220;transform:matrix(1,0,0,1,30.67,199.89)">        </div>
+<div class="c0 t" style="z-index:228;transform:matrix(1,0,0,1,64.77,199.89)">&lt;div class="panel"&gt;</div>
+<div class="c0 t" style="z-index:247;transform:matrix(1,0,0,1,30.67,224.32)">          </div>
+<div class="c0 t" style="z-index:257;transform:matrix(1,0,0,1,73.29,224.32)">&lt;svg viewBox="0 0 240 130"&gt;</div>
+<div class="c0 t" style="z-index:284;transform:matrix(1,0,0,1,30.67,248.74)">            </div>
+<div class="c0 t" style="z-index:296;transform:matrix(1,0,0,1,81.82,248.74)">&lt;rect x="20" y="20" width="200" height="90" rx="45" fill="none" </div>
+<div class="c0 t" style="z-index:360;transform:matrix(1,0,0,1,30.67,273.17)">stroke="#38bdf8" stroke-width="3"/&gt;</div>
+<div class="c0 t" style="z-index:395;transform:matrix(1,0,0,1,30.67,297.6)">            </div>
+<div class="c0 t" style="z-index:407;transform:matrix(1,0,0,1,81.82,297.6)">&lt;path d="M55,65 Q120,25 185,65" fill="none" stroke="#22c55e" stroke-width="4"/&gt;</div>
+<div class="c0 t" style="z-index:486;transform:matrix(1,0,0,1,30.67,322.03)">            </div>
+<div class="c0 t" style="z-index:498;transform:matrix(1,0,0,1,81.82,322.03)">&lt;circle cx="150" cy="48" r="10" fill="#f59e0b"/&gt;</div>
+<div class="c0 t" style="z-index:546;transform:matrix(1,0,0,1,30.67,346.45)">          </div>
+<div class="c0 t" style="z-index:556;transform:matrix(1,0,0,1,73.29,346.45)">&lt;/svg&gt;</div>
+<div class="c0 t" style="z-index:562;transform:matrix(1,0,0,1,30.67,370.88)">          </div>
+<div class="c0 t" style="z-index:572;transform:matrix(1,0,0,1,73.29,370.88)">&lt;div class="panel-label"&gt;B — Transzkripció&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:620;transform:matrix(1,0,0,1,30.67,395.31)">          </div>
+<div class="c0 t" style="z-index:630;transform:matrix(1,0,0,1,73.29,395.31)">&lt;p class="panel-desc"&gt;Az RNS-polimeráz a DNS-templát alapján mRNS-molekulát </div>
+<div class="c0 t" style="z-index:706;transform:matrix(1,0,0,1,30.67,419.73)">szintetizál (uracil helyettesíti a timint).&lt;/p&gt;</div>
+<div class="c0 t" style="z-index:753;transform:matrix(1,0,0,1,30.67,444.16)">        </div>
+<div class="c0 t" style="z-index:761;transform:matrix(1,0,0,1,64.77,444.16)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:767;transform:matrix(1,0,0,1,30.67,493.02)">        </div>
+<div class="c0 t" style="z-index:775;transform:matrix(1,0,0,1,64.77,493.02)">&lt;div class="panel"&gt;</div>
+<div class="c0 t" style="z-index:794;transform:matrix(1,0,0,1,30.67,517.44)">          </div>
+<div class="c0 t" style="z-index:804;transform:matrix(1,0,0,1,73.29,517.44)">&lt;svg viewBox="0 0 240 130"&gt;</div>
+<div class="c0 t" style="z-index:831;transform:matrix(1,0,0,1,30.67,541.87)">            </div>
+<div class="c0 t" style="z-index:843;transform:matrix(1,0,0,1,81.82,541.87)">&lt;line x1="20" y1="75" x2="220" y2="75" stroke="#22c55e" stroke-width="4"/&gt;</div>
+<div class="c0 t" style="z-index:917;transform:matrix(1,0,0,1,30.67,566.3)">            </div>
+<div class="c0 t" style="z-index:929;transform:matrix(1,0,0,1,81.82,566.3)">&lt;ellipse cx="115" cy="75" rx="34" ry="22" fill="#818cf8" opacity="0.85"/&gt;</div>
+<div class="c0 t" style="z-index:1002;transform:matrix(1,0,0,1,30.67,590.72)">            </div>
+<div class="c0 t" style="z-index:1014;transform:matrix(1,0,0,1,81.82,590.72)">&lt;ellipse cx="115" cy="56" rx="22" ry="12" fill="#38bdf8"/&gt;</div>
+<div class="c0 t" style="z-index:1072;transform:matrix(1,0,0,1,30.67,615.15)">            </div>
+<div class="c0 t" style="z-index:1084;transform:matrix(1,0,0,1,81.82,615.15)">&lt;circle cx="155" cy="75" r="7" fill="#f43f5e"/&gt;</div>
+<div class="c0 t" style="z-index:1131;transform:matrix(1,0,0,1,30.67,639.58)">            </div>
+<div class="c0 t" style="z-index:1143;transform:matrix(1,0,0,1,81.82,639.58)">&lt;circle cx="175" cy="75" r="7" fill="#eab308"/&gt;</div>
+<div class="c0 t" style="z-index:1190;transform:matrix(1,0,0,1,30.67,664)">          </div>
+<div class="c0 t" style="z-index:1200;transform:matrix(1,0,0,1,73.29,664)">&lt;/svg&gt;</div>
+<div class="c0 t" style="z-index:1206;transform:matrix(1,0,0,1,30.67,688.43)">          </div>
+<div class="c0 t" style="z-index:1216;transform:matrix(1,0,0,1,73.29,688.43)">&lt;div class="panel-label"&gt;C — Transzláció&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:1262;transform:matrix(1,0,0,1,30.67,712.86)">          </div>
+<div class="c0 t" style="z-index:1272;transform:matrix(1,0,0,1,73.29,712.86)">&lt;p class="panel-desc"&gt;A riboszóma a kodonok (három nukleotid) sorrendje alapján </div>
+<div class="c0 t" style="z-index:1352;transform:matrix(1,0,0,1,30.67,737.29)">aminosavakból fehérjeláncot épít.&lt;/p&gt;</div>
+<div class="c0 t" style="z-index:1389;transform:matrix(1,0,0,1,30.67,761.71)">        </div>
+<div class="c0 t" style="z-index:1397;transform:matrix(1,0,0,1,64.77,761.71)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:1403;transform:matrix(1,0,0,1,30.67,810.57)">        </div>
+<div class="c0 t" style="z-index:1411;transform:matrix(1,0,0,1,64.77,810.57)">&lt;div class="panel"&gt;</div>
+<div class="c0 t" style="z-index:1430;transform:matrix(1,0,0,1,30.67,834.99)">          </div>
+<div class="c0 t" style="z-index:1440;transform:matrix(1,0,0,1,73.29,834.99)">&lt;svg viewBox="0 0 240 130"&gt;</div>
+<div class="c0 t" style="z-index:1467;transform:matrix(1,0,0,1,30.67,859.42)">            </div>
+<div class="c0 t" style="z-index:1479;transform:matrix(1,0,0,1,81.82,859.42)">&lt;ellipse cx="120" cy="65" rx="85" ry="42" fill="none" stroke="#38bdf8" stroke-</div>
+<div class="c0 t" style="z-index:1557;transform:matrix(1,0,0,1,30.67,883.85)">width="3"/&gt;</div>
+<div class="c0 t" style="z-index:1568;transform:matrix(1,0,0,1,30.67,908.28)">            </div>
+<div class="c0 t" style="z-index:1580;transform:matrix(1,0,0,1,81.82,908.28)">&lt;path d="M55,65 C80,35 100,95 125,65 C150,35 170,95 190,65" fill="none" </div>
+<div class="c0 t" style="z-index:1652;transform:matrix(1,0,0,1,30.67,932.7)">stroke="#22c55e" stroke-width="3"/&gt;</div>
+<div class="c0 t" style="z-index:1687;transform:matrix(1,0,0,1,30.67,957.13)">          </div>
+<div class="c0 t" style="z-index:1697;transform:matrix(1,0,0,1,73.29,957.13)">&lt;/svg&gt;</div>
+<div class="c0 t" style="z-index:1703;transform:matrix(1,0,0,1,30.67,981.56)">          </div>
+<div class="c0 t" style="z-index:1713;transform:matrix(1,0,0,1,73.29,981.56)">&lt;div class="panel-label"&gt;D — Mitokondrium&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:1760;transform:matrix(1,0,0,1,30.67,1005.99)">          </div>
+<div class="c0 t" style="z-index:1770;transform:matrix(1,0,0,1,73.29,1005.99)">&lt;p class="panel-desc"&gt;Kett</div>
+<div class="c1 t" style="z-index:1796;transform:matrix(1,0,0,1,297.54,1005.99)">ő</div>
+<div class="c0 t" style="z-index:1797;transform:matrix(1,0,0,1,307.29,1005.99)">s membránnal és bels</div>
+<div class="c1 t" style="z-index:1817;transform:matrix(1,0,0,1,477.8,1005.99)">ő</div>
+<div class="c0 t" style="z-index:1818;transform:matrix(1,0,0,1,487.55,1005.99)"> krisztákkal rendelkez</div>
+<div class="c1 t" style="z-index:1840;transform:matrix(1,0,0,1,658.26,1005.99)">ő</div>
+<div class="c0 t" style="z-index:1841;transform:matrix(1,0,0,1,668.01,1005.99)"> </div>
+<div class="c0 t" style="z-index:1842;transform:matrix(1,0,0,1,30.67,1030.41)">sejtszervecske; az oxidatív foszforiláció (ATP-szintézis) helye.&lt;/p&gt;</div>
+</div>
+<style>
+#p8{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p8">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">        </div>
+<div class="c0 t" style="z-index:9;transform:matrix(1,0,0,1,64.77,53.33)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:15;transform:matrix(1,0,0,1,30.67,77.76)">      </div>
+<div class="c0 t" style="z-index:21;transform:matrix(1,0,0,1,56.24,77.76)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:27;transform:matrix(1,0,0,1,30.67,126.61)">      </div>
+<div class="c0 t" style="z-index:33;transform:matrix(1,0,0,1,56.24,126.61)">&lt;div class="actions"&gt;</div>
+<div class="c0 t" style="z-index:54;transform:matrix(1,0,0,1,30.67,151.04)">        </div>
+<div class="c0 t" style="z-index:62;transform:matrix(1,0,0,1,64.77,151.04)">&lt;button class="primary" onclick="switchTab('quiz')"&gt;Vissza a kvízhez&lt;/button&gt;</div>
+<div class="c0 t" style="z-index:139;transform:matrix(1,0,0,1,30.67,175.47)">      </div>
+<div class="c0 t" style="z-index:145;transform:matrix(1,0,0,1,56.24,175.47)">&lt;/div&gt;</div>
+<div class="c0 t" style="z-index:151;transform:matrix(1,0,0,1,30.67,199.89)">    </div>
+<div class="c0 t" style="z-index:155;transform:matrix(1,0,0,1,47.72,199.89)">&lt;/section&gt;</div>
+<div class="c0 t" style="z-index:165;transform:matrix(1,0,0,1,30.67,224.32)">  &lt;/main&gt;</div>
+<div class="c0 t" style="z-index:174;transform:matrix(1,0,0,1,30.67,273.17)">  &lt;script&gt;</div>
+<div class="c0 t" style="z-index:184;transform:matrix(1,0,0,1,30.67,297.6)">    </div>
+<div class="c0 t" style="z-index:188;transform:matrix(1,0,0,1,47.72,297.6)">const questions = [</div>
+<div class="c0 t" style="z-index:207;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:213;transform:matrix(1,0,0,1,56.24,322.03)">{</div>
+<div class="c0 t" style="z-index:214;transform:matrix(1,0,0,1,30.67,346.45)">        </div>
+<div class="c0 t" style="z-index:222;transform:matrix(1,0,0,1,64.77,346.45)">topic: "DNS-szerkezet",</div>
+<div class="c0 t" style="z-index:245;transform:matrix(1,0,0,1,30.67,370.88)">        </div>
+<div class="c0 t" style="z-index:253;transform:matrix(1,0,0,1,64.77,370.88)">q: "Melyik bázispárosodás jellemz</div>
+<div class="c1 t" style="z-index:286;transform:matrix(1,0,0,1,331.83,370.88)">ő</div>
+<div class="c0 t" style="z-index:287;transform:matrix(1,0,0,1,341.58,370.88)"> a kétszálú DNS-re</div>
+<div class="c1 t" style="z-index:305;transform:matrix(1,0,0,1,487.31,370.88)">?</div>
+<div class="c0 t" style="z-index:306;transform:matrix(1,0,0,1,495.96,370.88)">",</div>
+<div class="c0 t" style="z-index:308;transform:matrix(1,0,0,1,30.67,395.31)">        </div>
+<div class="c0 t" style="z-index:316;transform:matrix(1,0,0,1,64.77,395.31)">options: [</div>
+<div class="c0 t" style="z-index:326;transform:matrix(1,0,0,1,30.67,419.74)">          </div>
+<div class="c0 t" style="z-index:336;transform:matrix(1,0,0,1,73.29,419.74)">"Adenin–Citozin és Guanin–Timin",</div>
+<div class="c0 t" style="z-index:369;transform:matrix(1,0,0,1,30.67,444.16)">          </div>
+<div class="c0 t" style="z-index:379;transform:matrix(1,0,0,1,73.29,444.16)">"Adenin–Timin és Guanin–Citozin",</div>
+<div class="c0 t" style="z-index:412;transform:matrix(1,0,0,1,30.67,468.59)">          </div>
+<div class="c0 t" style="z-index:422;transform:matrix(1,0,0,1,73.29,468.59)">"Adenin–Uracil és Guanin–Citozin",</div>
+<div class="c0 t" style="z-index:456;transform:matrix(1,0,0,1,30.67,493.02)">          </div>
+<div class="c0 t" style="z-index:466;transform:matrix(1,0,0,1,73.29,493.02)">"Timin–Uracil és Adenin–Guanin"</div>
+<div class="c0 t" style="z-index:497;transform:matrix(1,0,0,1,30.67,517.44)">        </div>
+<div class="c0 t" style="z-index:505;transform:matrix(1,0,0,1,64.77,517.44)">],</div>
+<div class="c0 t" style="z-index:507;transform:matrix(1,0,0,1,30.67,541.87)">        </div>
+<div class="c0 t" style="z-index:515;transform:matrix(1,0,0,1,64.77,541.87)">correct: 1,</div>
+<div class="c0 t" style="z-index:526;transform:matrix(1,0,0,1,30.67,566.3)">        </div>
+<div class="c0 t" style="z-index:534;transform:matrix(1,0,0,1,64.77,566.3)">why: "A DNS-ben az adenin (A) két hidrogénhíddal kapcsolódik a timinhez (T), a guanin </div>
+<div class="c0 t" style="z-index:620;transform:matrix(1,0,0,1,30.67,590.73)">(G) pedig három hidrogénhíddal a citozinhez (C)."</div>
+<div class="c0 t" style="z-index:669;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:675;transform:matrix(1,0,0,1,56.24,615.15)">},</div>
+<div class="c0 t" style="z-index:677;transform:matrix(1,0,0,1,30.67,639.58)">      </div>
+<div class="c0 t" style="z-index:683;transform:matrix(1,0,0,1,56.24,639.58)">{</div>
+<div class="c0 t" style="z-index:684;transform:matrix(1,0,0,1,30.67,664.01)">        </div>
+<div class="c0 t" style="z-index:692;transform:matrix(1,0,0,1,64.77,664.01)">topic: "Transzkripció",</div>
+<div class="c0 t" style="z-index:715;transform:matrix(1,0,0,1,30.67,688.43)">        </div>
+<div class="c0 t" style="z-index:723;transform:matrix(1,0,0,1,64.77,688.43)">q: "Mi a f</div>
+<div class="c1 t" style="z-index:733;transform:matrix(1,0,0,1,135.35,688.43)">ő</div>
+<div class="c0 t" style="z-index:734;transform:matrix(1,0,0,1,145.09,688.43)"> különbség az RNS és a DNS pirimidin bázisai között</div>
+<div class="c1 t" style="z-index:785;transform:matrix(1,0,0,1,552.05,688.43)">?</div>
+<div class="c0 t" style="z-index:786;transform:matrix(1,0,0,1,560.7,688.43)">",</div>
+<div class="c0 t" style="z-index:788;transform:matrix(1,0,0,1,30.67,712.86)">        </div>
+<div class="c0 t" style="z-index:796;transform:matrix(1,0,0,1,64.77,712.86)">options: [</div>
+<div class="c0 t" style="z-index:806;transform:matrix(1,0,0,1,30.67,737.29)">          </div>
+<div class="c0 t" style="z-index:816;transform:matrix(1,0,0,1,73.29,737.29)">"Az RNS-ben timin helyett uracil (U) található",</div>
+<div class="c0 t" style="z-index:864;transform:matrix(1,0,0,1,30.67,761.71)">          </div>
+<div class="c0 t" style="z-index:874;transform:matrix(1,0,0,1,73.29,761.71)">"A DNS-ben timin helyett uracil található",</div>
+<div class="c0 t" style="z-index:917;transform:matrix(1,0,0,1,30.67,786.14)">          </div>
+<div class="c0 t" style="z-index:927;transform:matrix(1,0,0,1,73.29,786.14)">"Az RNS nem tartalmaz citozint",</div>
+<div class="c0 t" style="z-index:959;transform:matrix(1,0,0,1,30.67,810.57)">          </div>
+<div class="c0 t" style="z-index:969;transform:matrix(1,0,0,1,73.29,810.57)">"A DNS egyetlen polinukleotid láncból áll"</div>
+<div class="c0 t" style="z-index:1011;transform:matrix(1,0,0,1,30.67,835)">        </div>
+<div class="c0 t" style="z-index:1019;transform:matrix(1,0,0,1,64.77,835)">],</div>
+<div class="c0 t" style="z-index:1021;transform:matrix(1,0,0,1,30.67,859.42)">        </div>
+<div class="c0 t" style="z-index:1029;transform:matrix(1,0,0,1,64.77,859.42)">correct: 0,</div>
+<div class="c0 t" style="z-index:1040;transform:matrix(1,0,0,1,30.67,883.85)">        </div>
+<div class="c0 t" style="z-index:1048;transform:matrix(1,0,0,1,64.77,883.85)">why: "Az RNS nukleotidjaiban ribóz cukor van, és a timin (T) szerepét az uracil (U) veszi </div>
+<div class="c0 t" style="z-index:1138;transform:matrix(1,0,0,1,30.67,908.28)">át."</div>
+<div class="c0 t" style="z-index:1142;transform:matrix(1,0,0,1,30.67,932.71)">      </div>
+<div class="c0 t" style="z-index:1148;transform:matrix(1,0,0,1,56.24,932.71)">},</div>
+<div class="c0 t" style="z-index:1150;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:1156;transform:matrix(1,0,0,1,56.24,957.13)">{</div>
+<div class="c0 t" style="z-index:1157;transform:matrix(1,0,0,1,30.67,981.56)">        </div>
+<div class="c0 t" style="z-index:1165;transform:matrix(1,0,0,1,64.77,981.56)">topic: "Transzláció",</div>
+<div class="c0 t" style="z-index:1186;transform:matrix(1,0,0,1,30.67,1005.99)">        </div>
+<div class="c0 t" style="z-index:1194;transform:matrix(1,0,0,1,64.77,1005.99)">q: "Hány nukleotid alkot egy genetikai kodont az mRNS-en</div>
+<div class="c1 t" style="z-index:1250;transform:matrix(1,0,0,1,523.55,1005.99)">?</div>
+<div class="c0 t" style="z-index:1251;transform:matrix(1,0,0,1,532.21,1005.99)">",</div>
+<div class="c0 t" style="z-index:1253;transform:matrix(1,0,0,1,30.67,1030.41)">        </div>
+<div class="c0 t" style="z-index:1261;transform:matrix(1,0,0,1,64.77,1030.41)">options: [</div>
+</div>
+<style>
+#p9{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p9">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">          </div>
+<div class="c0 t" style="z-index:11;transform:matrix(1,0,0,1,73.29,53.33)">"1 nukleotid",</div>
+<div class="c0 t" style="z-index:25;transform:matrix(1,0,0,1,30.67,77.76)">          </div>
+<div class="c0 t" style="z-index:35;transform:matrix(1,0,0,1,73.29,77.76)">"2 nukleotid",</div>
+<div class="c0 t" style="z-index:49;transform:matrix(1,0,0,1,30.67,102.18)">          </div>
+<div class="c0 t" style="z-index:59;transform:matrix(1,0,0,1,73.29,102.18)">"3 nukleotid",</div>
+<div class="c0 t" style="z-index:73;transform:matrix(1,0,0,1,30.67,126.61)">          </div>
+<div class="c0 t" style="z-index:83;transform:matrix(1,0,0,1,73.29,126.61)">"4 nukleotid"</div>
+<div class="c0 t" style="z-index:96;transform:matrix(1,0,0,1,30.67,151.04)">        </div>
+<div class="c0 t" style="z-index:104;transform:matrix(1,0,0,1,64.77,151.04)">],</div>
+<div class="c0 t" style="z-index:106;transform:matrix(1,0,0,1,30.67,175.47)">        </div>
+<div class="c0 t" style="z-index:114;transform:matrix(1,0,0,1,64.77,175.47)">correct: 2,</div>
+<div class="c0 t" style="z-index:125;transform:matrix(1,0,0,1,30.67,199.89)">        </div>
+<div class="c0 t" style="z-index:133;transform:matrix(1,0,0,1,64.77,199.89)">why: "Egy kodon három egymást követ</div>
+<div class="c1 t" style="z-index:168;transform:matrix(1,0,0,1,369.36,199.89)">ő</div>
+<div class="c0 t" style="z-index:169;transform:matrix(1,0,0,1,379.11,199.89)"> nukleotidból (bázishármasból) áll, amely egy </div>
+<div class="c0 t" style="z-index:215;transform:matrix(1,0,0,1,30.67,224.32)">aminosavat vagy egy stop-jelet kódol."</div>
+<div class="c0 t" style="z-index:253;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:259;transform:matrix(1,0,0,1,56.24,248.75)">},</div>
+<div class="c0 t" style="z-index:261;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:267;transform:matrix(1,0,0,1,56.24,273.17)">{</div>
+<div class="c0 t" style="z-index:268;transform:matrix(1,0,0,1,30.67,297.6)">        </div>
+<div class="c0 t" style="z-index:276;transform:matrix(1,0,0,1,64.77,297.6)">topic: "Sejtorganellumok",</div>
+<div class="c0 t" style="z-index:302;transform:matrix(1,0,0,1,30.67,322.03)">        </div>
+<div class="c0 t" style="z-index:310;transform:matrix(1,0,0,1,64.77,322.03)">q: "Hol zajlik eukarióta sejtekben a citromsavciklus és a terminális oxidáció (ATP-</div>
+<div class="c0 t" style="z-index:393;transform:matrix(1,0,0,1,30.67,346.45)">termelés)</div>
+<div class="c1 t" style="z-index:402;transform:matrix(1,0,0,1,106.39,346.45)">?</div>
+<div class="c0 t" style="z-index:403;transform:matrix(1,0,0,1,115.04,346.45)">",</div>
+<div class="c0 t" style="z-index:405;transform:matrix(1,0,0,1,30.67,370.88)">        </div>
+<div class="c0 t" style="z-index:413;transform:matrix(1,0,0,1,64.77,370.88)">options: [</div>
+<div class="c0 t" style="z-index:423;transform:matrix(1,0,0,1,30.67,395.31)">          </div>
+<div class="c0 t" style="z-index:433;transform:matrix(1,0,0,1,73.29,395.31)">"A Golgi-készülékben",</div>
+<div class="c0 t" style="z-index:455;transform:matrix(1,0,0,1,30.67,419.74)">          </div>
+<div class="c0 t" style="z-index:465;transform:matrix(1,0,0,1,73.29,419.74)">"A mitokondriumban",</div>
+<div class="c0 t" style="z-index:485;transform:matrix(1,0,0,1,30.67,444.16)">          </div>
+<div class="c0 t" style="z-index:495;transform:matrix(1,0,0,1,73.29,444.16)">"A lizoszómában",</div>
+<div class="c0 t" style="z-index:512;transform:matrix(1,0,0,1,30.67,468.59)">          </div>
+<div class="c0 t" style="z-index:522;transform:matrix(1,0,0,1,73.29,468.59)">"A sima felszín</div>
+<div class="c1 t" style="z-index:537;transform:matrix(1,0,0,1,189.16,468.59)">ű</div>
+<div class="c0 t" style="z-index:538;transform:matrix(1,0,0,1,198.94,468.59)"> endoplazmatikus retikulumban"</div>
+<div class="c0 t" style="z-index:568;transform:matrix(1,0,0,1,30.67,493.02)">        </div>
+<div class="c0 t" style="z-index:576;transform:matrix(1,0,0,1,64.77,493.02)">],</div>
+<div class="c0 t" style="z-index:578;transform:matrix(1,0,0,1,30.67,517.44)">        </div>
+<div class="c0 t" style="z-index:586;transform:matrix(1,0,0,1,64.77,517.44)">correct: 1,</div>
+<div class="c0 t" style="z-index:597;transform:matrix(1,0,0,1,30.67,541.87)">        </div>
+<div class="c0 t" style="z-index:605;transform:matrix(1,0,0,1,64.77,541.87)">why: "A mitokondrium mátrixában fut a citromsavciklus, bels</div>
+<div class="c1 t" style="z-index:664;transform:matrix(1,0,0,1,540.49,541.87)">ő</div>
+<div class="c0 t" style="z-index:665;transform:matrix(1,0,0,1,550.24,541.87)"> membránján pedig az </div>
+<div class="c0 t" style="z-index:686;transform:matrix(1,0,0,1,30.67,566.3)">elektrontranszport-lánc és az ATP-szintézis."</div>
+<div class="c0 t" style="z-index:731;transform:matrix(1,0,0,1,30.67,590.73)">      </div>
+<div class="c0 t" style="z-index:737;transform:matrix(1,0,0,1,56.24,590.73)">},</div>
+<div class="c0 t" style="z-index:739;transform:matrix(1,0,0,1,30.67,615.15)">      </div>
+<div class="c0 t" style="z-index:745;transform:matrix(1,0,0,1,56.24,615.15)">{</div>
+<div class="c0 t" style="z-index:746;transform:matrix(1,0,0,1,30.67,639.58)">        </div>
+<div class="c0 t" style="z-index:754;transform:matrix(1,0,0,1,64.77,639.58)">topic: "Sejtciklus",</div>
+<div class="c0 t" style="z-index:774;transform:matrix(1,0,0,1,30.67,664.01)">        </div>
+<div class="c0 t" style="z-index:782;transform:matrix(1,0,0,1,64.77,664.01)">q: "A sejtciklus melyik szakaszában történik a genomikus DNS megkett</div>
+<div class="c1 t" style="z-index:850;transform:matrix(1,0,0,1,621.05,664.01)">ő</div>
+<div class="c0 t" style="z-index:851;transform:matrix(1,0,0,1,630.59,664.01)">z</div>
+<div class="c1 t" style="z-index:852;transform:matrix(1,0,0,1,639.28,664.01)">ő</div>
+<div class="c0 t" style="z-index:853;transform:matrix(1,0,0,1,649.03,664.01)">dése </div>
+<div class="c0 t" style="z-index:858;transform:matrix(1,0,0,1,30.67,688.43)">(replikációja)</div>
+<div class="c1 t" style="z-index:872;transform:matrix(1,0,0,1,133.79,688.43)">?</div>
+<div class="c0 t" style="z-index:873;transform:matrix(1,0,0,1,142.44,688.43)">",</div>
+<div class="c0 t" style="z-index:875;transform:matrix(1,0,0,1,30.67,712.86)">        </div>
+<div class="c0 t" style="z-index:883;transform:matrix(1,0,0,1,64.77,712.86)">options: [</div>
+<div class="c0 t" style="z-index:893;transform:matrix(1,0,0,1,30.67,737.29)">          </div>
+<div class="c0 t" style="z-index:903;transform:matrix(1,0,0,1,73.29,737.29)">"G1-fázisban",</div>
+<div class="c0 t" style="z-index:917;transform:matrix(1,0,0,1,30.67,761.72)">          </div>
+<div class="c0 t" style="z-index:927;transform:matrix(1,0,0,1,73.29,761.72)">"S-fázisban",</div>
+<div class="c0 t" style="z-index:940;transform:matrix(1,0,0,1,30.67,786.14)">          </div>
+<div class="c0 t" style="z-index:950;transform:matrix(1,0,0,1,73.29,786.14)">"G2-fázisban",</div>
+<div class="c0 t" style="z-index:964;transform:matrix(1,0,0,1,30.67,810.57)">          </div>
+<div class="c0 t" style="z-index:974;transform:matrix(1,0,0,1,73.29,810.57)">"Citokinézisben"</div>
+<div class="c0 t" style="z-index:990;transform:matrix(1,0,0,1,30.67,835)">        </div>
+<div class="c0 t" style="z-index:998;transform:matrix(1,0,0,1,64.77,835)">],</div>
+<div class="c0 t" style="z-index:1000;transform:matrix(1,0,0,1,30.67,859.42)">        </div>
+<div class="c0 t" style="z-index:1008;transform:matrix(1,0,0,1,64.77,859.42)">correct: 1,</div>
+<div class="c0 t" style="z-index:1019;transform:matrix(1,0,0,1,30.67,883.85)">        </div>
+<div class="c0 t" style="z-index:1027;transform:matrix(1,0,0,1,64.77,883.85)">why: "Az S (szintézis) fázisban replikálódik a DNS, így a sejt felkészül a mitózisra."</div>
+<div class="c0 t" style="z-index:1113;transform:matrix(1,0,0,1,30.67,908.28)">      </div>
+<div class="c0 t" style="z-index:1119;transform:matrix(1,0,0,1,56.24,908.28)">}</div>
+<div class="c0 t" style="z-index:1120;transform:matrix(1,0,0,1,30.67,932.7)">    </div>
+<div class="c0 t" style="z-index:1124;transform:matrix(1,0,0,1,47.72,932.7)">];</div>
+<div class="c0 t" style="z-index:1126;transform:matrix(1,0,0,1,30.67,981.56)">    </div>
+<div class="c0 t" style="z-index:1130;transform:matrix(1,0,0,1,47.72,981.56)">let index = 0;</div>
+<div class="c0 t" style="z-index:1144;transform:matrix(1,0,0,1,30.67,1005.99)">    </div>
+<div class="c0 t" style="z-index:1148;transform:matrix(1,0,0,1,47.72,1005.99)">let score = 0;</div>
+<div class="c0 t" style="z-index:1162;transform:matrix(1,0,0,1,30.67,1030.41)">    </div>
+<div class="c0 t" style="z-index:1166;transform:matrix(1,0,0,1,47.72,1030.41)">let answered = false;</div>
+</div>
+<style>
+#p10{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p10">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,77.76)">    </div>
+<div class="c0 t" style="z-index:5;transform:matrix(1,0,0,1,47.72,77.76)">function updateScoreBadge() {</div>
+<div class="c0 t" style="z-index:34;transform:matrix(1,0,0,1,30.67,102.18)">      </div>
+<div class="c0 t" style="z-index:40;transform:matrix(1,0,0,1,56.24,102.18)">document.getElementById("scoreBadge").textContent = `Pontszám: </div>
+<div class="c1 t" style="z-index:103;transform:matrix(1,0,0,1,601.56,102.18)">$</div>
+<div class="c0 t" style="z-index:104;transform:matrix(1,0,0,1,612.06,102.18)">{score} / </div>
+<div class="c1 t" style="z-index:114;transform:matrix(1,0,0,1,682.59,102.18)">$</div>
+<div class="c0 t" style="z-index:115;transform:matrix(1,0,0,1,30.67,126.61)">{questions.length}`;</div>
+<div class="c0 t" style="z-index:135;transform:matrix(1,0,0,1,30.67,151.04)">    </div>
+<div class="c0 t" style="z-index:139;transform:matrix(1,0,0,1,47.72,151.04)">}</div>
+<div class="c0 t" style="z-index:140;transform:matrix(1,0,0,1,30.67,199.89)">    </div>
+<div class="c0 t" style="z-index:144;transform:matrix(1,0,0,1,47.72,199.89)">function renderQuestion() {</div>
+<div class="c0 t" style="z-index:171;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:177;transform:matrix(1,0,0,1,56.24,224.32)">answered = false;</div>
+<div class="c0 t" style="z-index:194;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:200;transform:matrix(1,0,0,1,56.24,248.75)">const item = questions[index];</div>
+<div class="c0 t" style="z-index:230;transform:matrix(1,0,0,1,30.67,273.17)">      </div>
+<div class="c0 t" style="z-index:236;transform:matrix(1,0,0,1,56.24,273.17)">document.getElementById("qMeta").textContent = `</div>
+<div class="c1 t" style="z-index:284;transform:matrix(1,0,0,1,470.41,273.17)">$</div>
+<div class="c0 t" style="z-index:285;transform:matrix(1,0,0,1,480.91,273.17)">{index + 1}. / </div>
+<div class="c1 t" style="z-index:300;transform:matrix(1,0,0,1,582.38,273.17)">$</div>
+<div class="c0 t" style="z-index:301;transform:matrix(1,0,0,1,592.87,273.17)">{questions.length}. </div>
+<div class="c0 t" style="z-index:321;transform:matrix(1,0,0,1,30.67,297.6)">kérdés • </div>
+<div class="c1 t" style="z-index:330;transform:matrix(1,0,0,1,100.01,297.6)">$</div>
+<div class="c0 t" style="z-index:331;transform:matrix(1,0,0,1,110.51,297.6)">{item.topic}`;</div>
+<div class="c0 t" style="z-index:345;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:351;transform:matrix(1,0,0,1,56.24,322.03)">document.getElementById("qTitle").textContent = item.q;</div>
+<div class="c0 t" style="z-index:406;transform:matrix(1,0,0,1,30.67,370.88)">      </div>
+<div class="c0 t" style="z-index:412;transform:matrix(1,0,0,1,56.24,370.88)">const feedback = document.getElementById("feedbackBox");</div>
+<div class="c0 t" style="z-index:468;transform:matrix(1,0,0,1,30.67,395.31)">      </div>
+<div class="c0 t" style="z-index:474;transform:matrix(1,0,0,1,56.24,395.31)">feedback.className = "feedback";</div>
+<div class="c0 t" style="z-index:506;transform:matrix(1,0,0,1,30.67,419.74)">      </div>
+<div class="c0 t" style="z-index:512;transform:matrix(1,0,0,1,56.24,419.74)">feedback.innerHTML = "";</div>
+<div class="c0 t" style="z-index:536;transform:matrix(1,0,0,1,30.67,468.59)">      </div>
+<div class="c0 t" style="z-index:542;transform:matrix(1,0,0,1,56.24,468.59)">const box = document.getElementById("optionsBox");</div>
+<div class="c0 t" style="z-index:592;transform:matrix(1,0,0,1,30.67,493.02)">      </div>
+<div class="c0 t" style="z-index:598;transform:matrix(1,0,0,1,56.24,493.02)">box.innerHTML = "";</div>
+<div class="c0 t" style="z-index:617;transform:matrix(1,0,0,1,30.67,541.87)">      </div>
+<div class="c0 t" style="z-index:623;transform:matrix(1,0,0,1,56.24,541.87)">item.options.forEach((optText, i) =&gt; {</div>
+<div class="c0 t" style="z-index:661;transform:matrix(1,0,0,1,30.67,566.3)">        </div>
+<div class="c0 t" style="z-index:669;transform:matrix(1,0,0,1,64.77,566.3)">const btn = document.createElement("button");</div>
+<div class="c0 t" style="z-index:714;transform:matrix(1,0,0,1,30.67,590.73)">        </div>
+<div class="c0 t" style="z-index:722;transform:matrix(1,0,0,1,64.77,590.73)">btn.className = "opt";</div>
+<div class="c0 t" style="z-index:744;transform:matrix(1,0,0,1,30.67,615.15)">        </div>
+<div class="c0 t" style="z-index:752;transform:matrix(1,0,0,1,64.77,615.15)">btn.textContent = optText;</div>
+<div class="c0 t" style="z-index:778;transform:matrix(1,0,0,1,30.67,639.58)">        </div>
+<div class="c0 t" style="z-index:786;transform:matrix(1,0,0,1,64.77,639.58)">btn.onclick = () =&gt; selectOption(i, btn);</div>
+<div class="c0 t" style="z-index:827;transform:matrix(1,0,0,1,30.67,664.01)">        </div>
+<div class="c0 t" style="z-index:835;transform:matrix(1,0,0,1,64.77,664.01)">box.appendChild(btn);</div>
+<div class="c0 t" style="z-index:856;transform:matrix(1,0,0,1,30.67,688.43)">      </div>
+<div class="c0 t" style="z-index:862;transform:matrix(1,0,0,1,56.24,688.43)">});</div>
+<div class="c0 t" style="z-index:865;transform:matrix(1,0,0,1,30.67,737.29)">      </div>
+<div class="c0 t" style="z-index:871;transform:matrix(1,0,0,1,56.24,737.29)">document.getElementById("nextBtn").textContent =</div>
+<div class="c0 t" style="z-index:919;transform:matrix(1,0,0,1,30.67,761.72)">        </div>
+<div class="c0 t" style="z-index:927;transform:matrix(1,0,0,1,64.77,761.72)">index === questions.length - 1 </div>
+<div class="c1 t" style="z-index:958;transform:matrix(1,0,0,1,307.92,761.72)">?</div>
+<div class="c0 t" style="z-index:959;transform:matrix(1,0,0,1,316.57,761.72)"> "Összegzés megtekintése" : "Következ</div>
+<div class="c1 t" style="z-index:996;transform:matrix(1,0,0,1,628.08,761.72)">ő</div>
+<div class="c0 t" style="z-index:997;transform:matrix(1,0,0,1,637.82,761.72)"> kérdés </div>
+<div class="c1 t" style="z-index:1005;transform:matrix(1,0,0,1,699.49,761.72)">→</div>
+<div class="c0 t" style="z-index:1006;transform:matrix(1,0,0,1,714.36,761.72)">";</div>
+<div class="c0 t" style="z-index:1008;transform:matrix(1,0,0,1,30.67,786.14)">    </div>
+<div class="c0 t" style="z-index:1012;transform:matrix(1,0,0,1,47.72,786.14)">}</div>
+<div class="c0 t" style="z-index:1013;transform:matrix(1,0,0,1,30.67,835)">    </div>
+<div class="c0 t" style="z-index:1017;transform:matrix(1,0,0,1,47.72,835)">function selectOption(chosenIndex, chosenBtn) {</div>
+<div class="c0 t" style="z-index:1064;transform:matrix(1,0,0,1,30.67,859.42)">      </div>
+<div class="c0 t" style="z-index:1070;transform:matrix(1,0,0,1,56.24,859.42)">if (answered) return;</div>
+<div class="c0 t" style="z-index:1091;transform:matrix(1,0,0,1,30.67,883.85)">      </div>
+<div class="c0 t" style="z-index:1097;transform:matrix(1,0,0,1,56.24,883.85)">answered = true;</div>
+<div class="c0 t" style="z-index:1113;transform:matrix(1,0,0,1,30.67,932.7)">      </div>
+<div class="c0 t" style="z-index:1119;transform:matrix(1,0,0,1,56.24,932.7)">const item = questions[index];</div>
+<div class="c0 t" style="z-index:1149;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:1155;transform:matrix(1,0,0,1,56.24,957.13)">const allButtons = document.querySelectorAll("#optionsBox button.opt");</div>
+<div class="c0 t" style="z-index:1226;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:1232;transform:matrix(1,0,0,1,56.24,981.56)">allButtons.forEach((b) =&gt; (b.disabled = true));</div>
+<div class="c0 t" style="z-index:1279;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:1285;transform:matrix(1,0,0,1,56.24,1030.41)">const feedback = document.getElementById("feedbackBox");</div>
+</div>
+<style>
+#p11{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p11">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">      </div>
+<div class="c0 t" style="z-index:7;transform:matrix(1,0,0,1,56.24,53.33)">if (chosenIndex === item.correct) {</div>
+<div class="c0 t" style="z-index:42;transform:matrix(1,0,0,1,30.67,77.76)">        </div>
+<div class="c0 t" style="z-index:50;transform:matrix(1,0,0,1,64.77,77.76)">score += 1;</div>
+<div class="c0 t" style="z-index:61;transform:matrix(1,0,0,1,30.67,102.18)">        </div>
+<div class="c0 t" style="z-index:69;transform:matrix(1,0,0,1,64.77,102.18)">chosenBtn.classList.add("correct");</div>
+<div class="c0 t" style="z-index:104;transform:matrix(1,0,0,1,30.67,126.61)">        </div>
+<div class="c0 t" style="z-index:112;transform:matrix(1,0,0,1,64.77,126.61)">feedback.innerHTML = `&lt;strong&gt;Helyes válasz</div>
+<div class="c1 t" style="z-index:155;transform:matrix(1,0,0,1,435.54,126.61)">!</div>
+<div class="c0 t" style="z-index:156;transform:matrix(1,0,0,1,440.97,126.61)">&lt;/strong&gt; </div>
+<div class="c1 t" style="z-index:166;transform:matrix(1,0,0,1,522.55,126.61)">$</div>
+<div class="c0 t" style="z-index:167;transform:matrix(1,0,0,1,533.05,126.61)">{item.why}`;</div>
+<div class="c0 t" style="z-index:179;transform:matrix(1,0,0,1,30.67,151.04)">      </div>
+<div class="c0 t" style="z-index:185;transform:matrix(1,0,0,1,56.24,151.04)">} else {</div>
+<div class="c0 t" style="z-index:193;transform:matrix(1,0,0,1,30.67,175.47)">        </div>
+<div class="c0 t" style="z-index:201;transform:matrix(1,0,0,1,64.77,175.47)">chosenBtn.classList.add("wrong");</div>
+<div class="c0 t" style="z-index:234;transform:matrix(1,0,0,1,30.67,199.89)">        </div>
+<div class="c0 t" style="z-index:242;transform:matrix(1,0,0,1,64.77,199.89)">allButtons[item.correct].classList.add("correct");</div>
+<div class="c0 t" style="z-index:292;transform:matrix(1,0,0,1,30.67,224.32)">        </div>
+<div class="c0 t" style="z-index:300;transform:matrix(1,0,0,1,64.77,224.32)">feedback.innerHTML = `&lt;strong&gt;Nem egészen.&lt;/strong&gt; </div>
+<div class="c1 t" style="z-index:352;transform:matrix(1,0,0,1,521.47,224.32)">$</div>
+<div class="c0 t" style="z-index:353;transform:matrix(1,0,0,1,531.97,224.32)">{item.why}`;</div>
+<div class="c0 t" style="z-index:365;transform:matrix(1,0,0,1,30.67,248.75)">      </div>
+<div class="c0 t" style="z-index:371;transform:matrix(1,0,0,1,56.24,248.75)">}</div>
+<div class="c0 t" style="z-index:372;transform:matrix(1,0,0,1,30.67,297.6)">      </div>
+<div class="c0 t" style="z-index:378;transform:matrix(1,0,0,1,56.24,297.6)">feedback.classList.add("show");</div>
+<div class="c0 t" style="z-index:409;transform:matrix(1,0,0,1,30.67,322.03)">      </div>
+<div class="c0 t" style="z-index:415;transform:matrix(1,0,0,1,56.24,322.03)">updateScoreBadge();</div>
+<div class="c0 t" style="z-index:434;transform:matrix(1,0,0,1,30.67,346.45)">    </div>
+<div class="c0 t" style="z-index:438;transform:matrix(1,0,0,1,47.72,346.45)">}</div>
+<div class="c0 t" style="z-index:439;transform:matrix(1,0,0,1,30.67,395.31)">    </div>
+<div class="c0 t" style="z-index:443;transform:matrix(1,0,0,1,47.72,395.31)">function nextQuestion() {</div>
+<div class="c0 t" style="z-index:468;transform:matrix(1,0,0,1,30.67,419.74)">      </div>
+<div class="c0 t" style="z-index:474;transform:matrix(1,0,0,1,56.24,419.74)">if (index &lt; questions.length - 1) {</div>
+<div class="c0 t" style="z-index:509;transform:matrix(1,0,0,1,30.67,444.16)">        </div>
+<div class="c0 t" style="z-index:517;transform:matrix(1,0,0,1,64.77,444.16)">index += 1;</div>
+<div class="c0 t" style="z-index:528;transform:matrix(1,0,0,1,30.67,468.59)">        </div>
+<div class="c0 t" style="z-index:536;transform:matrix(1,0,0,1,64.77,468.59)">renderQuestion();</div>
+<div class="c0 t" style="z-index:553;transform:matrix(1,0,0,1,30.67,493.02)">      </div>
+<div class="c0 t" style="z-index:559;transform:matrix(1,0,0,1,56.24,493.02)">} else {</div>
+<div class="c0 t" style="z-index:567;transform:matrix(1,0,0,1,30.67,517.44)">        </div>
+<div class="c0 t" style="z-index:575;transform:matrix(1,0,0,1,64.77,517.44)">document.getElementById("qMeta").textContent = "Kvíz befejezve";</div>
+<div class="c0 t" style="z-index:639;transform:matrix(1,0,0,1,30.67,541.87)">        </div>
+<div class="c0 t" style="z-index:647;transform:matrix(1,0,0,1,64.77,541.87)">document.getElementById("qTitle").textContent =</div>
+<div class="c0 t" style="z-index:694;transform:matrix(1,0,0,1,30.67,566.3)">          </div>
+<div class="c0 t" style="z-index:704;transform:matrix(1,0,0,1,73.29,566.3)">`Eredményed: </div>
+<div class="c1 t" style="z-index:717;transform:matrix(1,0,0,1,188.74,566.3)">$</div>
+<div class="c0 t" style="z-index:718;transform:matrix(1,0,0,1,199.24,566.3)">{score} pont a </div>
+<div class="c1 t" style="z-index:733;transform:matrix(1,0,0,1,314.04,566.3)">$</div>
+<div class="c0 t" style="z-index:734;transform:matrix(1,0,0,1,324.54,566.3)">{questions.length} kérdésb</div>
+<div class="c1 t" style="z-index:760;transform:matrix(1,0,0,1,537.57,566.3)">ő</div>
+<div class="c0 t" style="z-index:761;transform:matrix(1,0,0,1,547.31,566.3)">l.`;</div>
+<div class="c0 t" style="z-index:765;transform:matrix(1,0,0,1,30.67,590.73)">        </div>
+<div class="c0 t" style="z-index:773;transform:matrix(1,0,0,1,64.77,590.73)">document.getElementById("optionsBox").innerHTML = "";</div>
+<div class="c0 t" style="z-index:826;transform:matrix(1,0,0,1,30.67,615.15)">        </div>
+<div class="c0 t" style="z-index:834;transform:matrix(1,0,0,1,64.77,615.15)">const feedback = document.getElementById("feedbackBox");</div>
+<div class="c0 t" style="z-index:890;transform:matrix(1,0,0,1,30.67,639.58)">        </div>
+<div class="c0 t" style="z-index:898;transform:matrix(1,0,0,1,64.77,639.58)">feedback.className = "feedback show";</div>
+<div class="c0 t" style="z-index:935;transform:matrix(1,0,0,1,30.67,664.01)">        </div>
+<div class="c0 t" style="z-index:943;transform:matrix(1,0,0,1,64.77,664.01)">feedback.innerHTML =</div>
+<div class="c0 t" style="z-index:963;transform:matrix(1,0,0,1,30.67,688.43)">          </div>
+<div class="c0 t" style="z-index:973;transform:matrix(1,0,0,1,73.29,688.43)">score &gt;= 4</div>
+<div class="c0 t" style="z-index:983;transform:matrix(1,0,0,1,30.67,712.86)">            </div>
+<div class="c1 t" style="z-index:995;transform:matrix(1,0,0,1,81.82,712.86)">?</div>
+<div class="c0 t" style="z-index:996;transform:matrix(1,0,0,1,90.47,712.86)"> "Szép munka</div>
+<div class="c1 t" style="z-index:1008;transform:matrix(1,0,0,1,198.72,712.86)">!</div>
+<div class="c0 t" style="z-index:1009;transform:matrix(1,0,0,1,204.16,712.86)"> Stabil alapok a molekuláris és sejtbiológiában."</div>
+<div class="c0 t" style="z-index:1058;transform:matrix(1,0,0,1,30.67,737.29)">            </div>
+<div class="c0 t" style="z-index:1070;transform:matrix(1,0,0,1,81.82,737.29)">: "Érdemes átnézni a Sejt- és DNS-Montázs fület, majd újrapróbálni a kvízt.";</div>
+<div class="c0 t" style="z-index:1147;transform:matrix(1,0,0,1,30.67,761.72)">        </div>
+<div class="c0 t" style="z-index:1155;transform:matrix(1,0,0,1,64.77,761.72)">document.getElementById("nextBtn").textContent = "Újrakezdés";</div>
+<div class="c0 t" style="z-index:1217;transform:matrix(1,0,0,1,30.67,786.14)">        </div>
+<div class="c0 t" style="z-index:1225;transform:matrix(1,0,0,1,64.77,786.14)">document.getElementById("nextBtn").onclick = resetQuiz;</div>
+<div class="c0 t" style="z-index:1280;transform:matrix(1,0,0,1,30.67,810.57)">      </div>
+<div class="c0 t" style="z-index:1286;transform:matrix(1,0,0,1,56.24,810.57)">}</div>
+<div class="c0 t" style="z-index:1287;transform:matrix(1,0,0,1,30.67,835)">    </div>
+<div class="c0 t" style="z-index:1291;transform:matrix(1,0,0,1,47.72,835)">}</div>
+<div class="c0 t" style="z-index:1292;transform:matrix(1,0,0,1,30.67,883.85)">    </div>
+<div class="c0 t" style="z-index:1296;transform:matrix(1,0,0,1,47.72,883.85)">function resetQuiz() {</div>
+<div class="c0 t" style="z-index:1318;transform:matrix(1,0,0,1,30.67,908.28)">      </div>
+<div class="c0 t" style="z-index:1324;transform:matrix(1,0,0,1,56.24,908.28)">index = 0;</div>
+<div class="c0 t" style="z-index:1334;transform:matrix(1,0,0,1,30.67,932.7)">      </div>
+<div class="c0 t" style="z-index:1340;transform:matrix(1,0,0,1,56.24,932.7)">score = 0;</div>
+<div class="c0 t" style="z-index:1350;transform:matrix(1,0,0,1,30.67,957.13)">      </div>
+<div class="c0 t" style="z-index:1356;transform:matrix(1,0,0,1,56.24,957.13)">updateScoreBadge();</div>
+<div class="c0 t" style="z-index:1375;transform:matrix(1,0,0,1,30.67,981.56)">      </div>
+<div class="c0 t" style="z-index:1381;transform:matrix(1,0,0,1,56.24,981.56)">const nextBtn = document.getElementById("nextBtn");</div>
+<div class="c0 t" style="z-index:1432;transform:matrix(1,0,0,1,30.67,1005.99)">      </div>
+<div class="c0 t" style="z-index:1438;transform:matrix(1,0,0,1,56.24,1005.99)">nextBtn.onclick = nextQuestion;</div>
+<div class="c0 t" style="z-index:1469;transform:matrix(1,0,0,1,30.67,1030.41)">      </div>
+<div class="c0 t" style="z-index:1475;transform:matrix(1,0,0,1,56.24,1030.41)">renderQuestion();</div>
+</div>
+<style>
+#p12{width:793.7px;height:1122.52px}
+</style>
+<div class="page" id="p12">
+<div class="c0 t" style="z-index:1;transform:matrix(1,0,0,1,30.67,53.33)">    </div>
+<div class="c0 t" style="z-index:5;transform:matrix(1,0,0,1,47.72,53.33)">}</div>
+<div class="c0 t" style="z-index:6;transform:matrix(1,0,0,1,30.67,102.18)">    </div>
+<div class="c0 t" style="z-index:10;transform:matrix(1,0,0,1,47.72,102.18)">function switchTab(tabName) {</div>
+<div class="c0 t" style="z-index:39;transform:matrix(1,0,0,1,30.67,126.61)">      </div>
+<div class="c0 t" style="z-index:45;transform:matrix(1,0,0,1,56.24,126.61)">const isQuiz = tabName === "quiz";</div>
+<div class="c0 t" style="z-index:79;transform:matrix(1,0,0,1,30.67,151.04)">      </div>
+<div class="c0 t" style="z-index:85;transform:matrix(1,0,0,1,56.24,151.04)">document.getElementById("quizSection").classList.toggle("hidden", </div>
+<div class="c1 t" style="z-index:151;transform:matrix(1,0,0,1,602.79,151.04)">!</div>
+<div class="c0 t" style="z-index:152;transform:matrix(1,0,0,1,608.22,151.04)">isQuiz);</div>
+<div class="c0 t" style="z-index:160;transform:matrix(1,0,0,1,30.67,175.46)">      </div>
+<div class="c0 t" style="z-index:166;transform:matrix(1,0,0,1,56.24,175.46)">document.getElementById("montageSection").classList.toggle("hidden", isQuiz);</div>
+<div class="c0 t" style="z-index:243;transform:matrix(1,0,0,1,30.67,199.89)">      </div>
+<div class="c0 t" style="z-index:249;transform:matrix(1,0,0,1,56.24,199.89)">document.getElementById("tabQuiz").classList.toggle("active", isQuiz);</div>
+<div class="c0 t" style="z-index:319;transform:matrix(1,0,0,1,30.67,224.32)">      </div>
+<div class="c0 t" style="z-index:325;transform:matrix(1,0,0,1,56.24,224.32)">document.getElementById("tabMontage").classList.toggle("active", </div>
+<div class="c1 t" style="z-index:390;transform:matrix(1,0,0,1,598.27,224.32)">!</div>
+<div class="c0 t" style="z-index:391;transform:matrix(1,0,0,1,603.7,224.32)">isQuiz);</div>
+<div class="c0 t" style="z-index:399;transform:matrix(1,0,0,1,30.67,248.74)">    </div>
+<div class="c0 t" style="z-index:403;transform:matrix(1,0,0,1,47.72,248.74)">}</div>
+<div class="c0 t" style="z-index:404;transform:matrix(1,0,0,1,30.67,297.6)">    </div>
+<div class="c0 t" style="z-index:408;transform:matrix(1,0,0,1,47.72,297.6)">updateScoreBadge();</div>
+<div class="c0 t" style="z-index:427;transform:matrix(1,0,0,1,30.67,322.03)">    </div>
+<div class="c0 t" style="z-index:431;transform:matrix(1,0,0,1,47.72,322.03)">renderQuestion();</div>
+<div class="c0 t" style="z-index:448;transform:matrix(1,0,0,1,30.67,346.45)">  &lt;/script&gt;</div>
+<div class="c0 t" style="z-index:459;transform:matrix(1,0,0,1,30.67,370.88)">&lt;/body&gt;</div>
+<div class="c0 t" style="z-index:466;transform:matrix(1,0,0,1,30.67,395.31)">&lt;/html&gt;</div>
+</div>
+</body>
+</html>
